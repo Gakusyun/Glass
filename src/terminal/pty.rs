@@ -4,17 +4,20 @@ use std::thread;
 
 use anyhow::{Context as _, Result};
 use async_channel::{Receiver, Sender};
-use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 /// A shell process attached to a pseudo-terminal.
 ///
 /// Output is read on a dedicated thread and forwarded through a channel so the
-/// UI thread can await it without blocking.
+/// UI thread can await it without blocking. A second thread waits for the
+/// shell process itself, since ConPTY keeps the output pipe open after the
+/// shell exits.
 pub struct PtySession {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
-    child: Box<dyn Child + Send + Sync>,
+    killer: Box<dyn ChildKiller + Send + Sync>,
     output: Receiver<Vec<u8>>,
+    exit: Receiver<()>,
 }
 
 impl PtySession {
@@ -30,7 +33,7 @@ impl PtySession {
             .openpty(size)
             .context("failed to open a pseudo-terminal")?;
 
-        let child = pair
+        let mut child = pair
             .slave
             .spawn_command(CommandBuilder::new(program))
             .with_context(|| format!("failed to start {}", program.display()))?;
@@ -46,6 +49,7 @@ impl PtySession {
             .master
             .take_writer()
             .context("failed to write to the pseudo-terminal")?;
+        let killer = child.clone_killer();
 
         let (sender, output) = async_channel::unbounded();
         thread::Builder::new()
@@ -53,17 +57,32 @@ impl PtySession {
             .spawn(move || forward_output(&mut reader, sender))
             .context("failed to start the terminal reader thread")?;
 
+        let (exit_sender, exit) = async_channel::bounded(1);
+        thread::Builder::new()
+            .name("glass-pty-waiter".into())
+            .spawn(move || {
+                let _ = child.wait();
+                let _ = exit_sender.send_blocking(());
+            })
+            .context("failed to start the shell waiter thread")?;
+
         Ok(Self {
             master: pair.master,
             writer,
-            child,
+            killer,
             output,
+            exit,
         })
     }
 
     /// Bytes produced by the shell, in arrival order.
     pub fn output(&self) -> &Receiver<Vec<u8>> {
         &self.output
+    }
+
+    /// Resolves once the shell process has exited.
+    pub fn exit(&self) -> &Receiver<()> {
+        &self.exit
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -85,7 +104,7 @@ impl PtySession {
 
 impl Drop for PtySession {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        let _ = self.killer.kill();
     }
 }
 

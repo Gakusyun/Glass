@@ -83,6 +83,11 @@ impl Terminal {
         self.pty.output()
     }
 
+    /// Resolves once the shell process has exited.
+    pub fn exit(&self) -> &Receiver<()> {
+        self.pty.exit()
+    }
+
     pub fn process_output(&mut self, bytes: &[u8]) {
         self.parser.process(bytes);
         let replies = std::mem::take(&mut self.parser.callbacks_mut().replies);
@@ -196,6 +201,39 @@ mod tests {
         terminal.scroll_to_bottom();
         assert_eq!(terminal.screen().scrollback(), 0);
         assert_eq!(terminal.screen().contents(), live_top);
+    }
+
+    #[test]
+    fn signals_when_the_shell_exits() {
+        let mut terminal = Terminal::spawn(&shell::detect()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            while let Ok(chunk) = terminal.output().try_recv() {
+                terminal.process_output(&chunk);
+            }
+            if !terminal.screen().contents().trim().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        terminal.write(b"exit\r");
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match terminal.exit().try_recv() {
+                Ok(()) => break,
+                Err(async_channel::TryRecvError::Empty) => {
+                    assert!(
+                        Instant::now() < deadline,
+                        "the shell exit was not signalled"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(async_channel::TryRecvError::Closed) => {
+                    panic!("the exit channel closed without signalling")
+                }
+            }
+        }
     }
 
     #[test]

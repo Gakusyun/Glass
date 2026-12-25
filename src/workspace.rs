@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, TITLE_BAR_HEIGHT, Theme, TitleBar, h_flex,
     v_flex,
@@ -28,6 +30,8 @@ pub struct Workspace {
     selection: Option<Selection>,
     /// The cell where the current left-button drag started.
     drag_anchor: Option<(u16, u16)>,
+    /// Whether the blinking cursor is currently in its visible phase.
+    cursor_blink_phase: bool,
     _activation_subscription: Subscription,
     _appearance_subscription: Subscription,
 }
@@ -39,13 +43,14 @@ impl Workspace {
         let activation_subscription = cx.observe_window_activation(window, |_, _, cx| cx.notify());
         let appearance_subscription = window
             .observe_window_appearance(|window, cx| Theme::sync_system_appearance(Some(window), cx));
+        Self::spawn_cursor_blink(window, cx);
 
         let shell = shell::detect();
         let shell_name = shell.display_name().into();
         let font_family = preferred_font_family(cx.text_system());
         let (terminal, startup_error) = match Terminal::spawn(&shell) {
             Ok(terminal) => {
-                Self::pump_output(&terminal, cx);
+                Self::pump_output(&terminal, window, cx);
                 (Some(terminal), None)
             }
             Err(err) => (None, Some(format!("Couldn’t start the shell: {err:#}").into())),
@@ -60,9 +65,36 @@ impl Workspace {
             pending_scroll_lines: 0.,
             selection: None,
             drag_anchor: None,
+            cursor_blink_phase: true,
             _activation_subscription: activation_subscription,
             _appearance_subscription: appearance_subscription,
         }
+    }
+
+    /// Toggles the cursor between visible and hidden while the terminal has
+    /// focus, like a console cursor.
+    fn spawn_cursor_blink(window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(530))
+                    .await;
+                let updated = this.update_in(cx, |workspace, window, cx| {
+                    let focused =
+                        window.is_window_active() && workspace.focus_handle.is_focused(window);
+                    if focused {
+                        workspace.cursor_blink_phase = !workspace.cursor_blink_phase;
+                        cx.notify();
+                    } else {
+                        workspace.cursor_blink_phase = true;
+                    }
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
@@ -121,6 +153,7 @@ impl Workspace {
         }
         terminal.write(&bytes);
         let had_selection = self.selection.take().is_some();
+        self.cursor_blink_phase = true;
         if was_scrolled || had_selection {
             cx.notify();
         }
@@ -252,9 +285,9 @@ impl Workspace {
     }
 
     /// Forward shell output from the PTY reader thread to the terminal model.
-    fn pump_output(terminal: &Terminal, cx: &mut Context<Self>) {
+    fn pump_output(terminal: &Terminal, window: &mut Window, cx: &mut Context<Self>) {
         let output = terminal.output().clone();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let mut batch = Vec::new();
             while let Ok(first) = output.recv().await {
                 batch.clear();
@@ -262,11 +295,29 @@ impl Workspace {
                 while let Ok(more) = output.try_recv() {
                     batch.extend_from_slice(&more);
                 }
-                let updated = this.update(cx, |workspace, cx| workspace.on_output(&batch, cx));
+                let updated =
+                    this.update_in(cx, |workspace, _window, cx| workspace.on_output(&batch, cx));
                 if updated.is_err() {
-                    break;
+                    return;
                 }
             }
+        })
+        .detach();
+        Self::watch_shell_exit(terminal, window, cx);
+    }
+
+    /// Closes the window when the shell exits, after letting any output it
+    /// produced just before exiting arrive and render.
+    fn watch_shell_exit(terminal: &Terminal, window: &mut Window, cx: &mut Context<Self>) {
+        let exit = terminal.exit().clone();
+        cx.spawn_in(window, async move |this, cx| {
+            if exit.recv().await.is_err() {
+                return;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(150))
+                .await;
+            let _ = this.update_in(cx, |_, window, _| window.remove_window());
         })
         .detach();
     }
@@ -274,6 +325,7 @@ impl Workspace {
     fn on_output(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
         if let Some(terminal) = &mut self.terminal {
             terminal.process_output(bytes);
+            self.cursor_blink_phase = true;
             cx.notify();
         }
     }
@@ -370,11 +422,14 @@ impl Workspace {
         let Some(terminal) = &self.terminal else {
             return div();
         };
+        let cursor_visible = window.is_window_active()
+            && self.focus_handle.is_focused(window)
+            && self.cursor_blink_phase;
         let frame = TerminalFrame::capture(
             terminal.screen(),
             palette,
             metrics,
-            window.is_window_active(),
+            cursor_visible,
             self.selection,
         );
 
