@@ -53,7 +53,11 @@ impl TerminalPalette {
         }
     }
 
-    /// The "One Half Light" scheme used by Windows Terminal's light scheme.
+    /// The "One Half Light" scheme.
+    ///
+    /// Its ANSI white and bright white would be invisible on the light
+    /// background, and PowerShell's PSReadLine draws typed arguments and
+    /// numbers with them, so both are darkened to stay readable.
     pub fn light() -> Self {
         Self {
             background: hex(0xfafafa),
@@ -68,7 +72,7 @@ impl TerminalPalette {
                 hex(0x0184bc),
                 hex(0xa626a4),
                 hex(0x0997b3),
-                hex(0xfafafa),
+                hex(0x383a42),
                 hex(0x4f525e),
                 hex(0xe45649),
                 hex(0x50a14f),
@@ -76,7 +80,7 @@ impl TerminalPalette {
                 hex(0x0184bc),
                 hex(0xa626a4),
                 hex(0x0997b3),
-                hex(0xffffff),
+                hex(0x1f2024),
             ],
         }
     }

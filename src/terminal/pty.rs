@@ -66,7 +66,6 @@ impl PtySession {
         &self.output
     }
 
-    #[allow(dead_code)] // called when keyboard input is wired up
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.writer.write_all(bytes)?;
         self.writer.flush()

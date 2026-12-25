@@ -1,46 +1,70 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, TitleBar, h_flex, v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, Theme, TitleBar, h_flex, v_flex,
 };
 use gpui_kit::{
-    Context, FontWeight, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Window, canvas, div,
+    Context, FocusHandle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
+    canvas, div,
 };
 
 use crate::shell;
 use crate::terminal::{
-    GridMetrics, Terminal, TerminalFrame, TerminalPalette, preferred_font_family,
+    GridMetrics, Terminal, TerminalFrame, TerminalPalette, encode_key, preferred_font_family,
 };
 
 /// The application window: a title bar with the session tab above the terminal.
 pub struct Workspace {
     shell_name: SharedString,
     font_family: SharedString,
+    focus_handle: FocusHandle,
     terminal: Option<Terminal>,
     startup_error: Option<SharedString>,
+    _activation_subscription: Subscription,
+    _appearance_subscription: Subscription,
 }
 
 impl Workspace {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus_handle = cx.focus_handle();
+        focus_handle.focus(window, cx);
+        let activation_subscription = cx.observe_window_activation(window, |_, _, cx| cx.notify());
+        let appearance_subscription = window
+            .observe_window_appearance(|window, cx| Theme::sync_system_appearance(Some(window), cx));
+
         let shell = shell::detect();
         let shell_name = shell.display_name().into();
         let font_family = preferred_font_family(cx.text_system());
-        match Terminal::spawn(&shell) {
+        let (terminal, startup_error) = match Terminal::spawn(&shell) {
             Ok(terminal) => {
                 Self::pump_output(&terminal, cx);
-                Self {
-                    shell_name,
-                    font_family,
-                    terminal: Some(terminal),
-                    startup_error: None,
-                }
+                (Some(terminal), None)
             }
-            Err(err) => Self {
-                shell_name,
-                font_family,
-                terminal: None,
-                startup_error: Some(format!("Couldn’t start the shell: {err:#}").into()),
-            },
+            Err(err) => (None, Some(format!("Couldn’t start the shell: {err:#}").into())),
+        };
+        Self {
+            shell_name,
+            font_family,
+            focus_handle,
+            terminal,
+            startup_error,
+            _activation_subscription: activation_subscription,
+            _appearance_subscription: appearance_subscription,
         }
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, _cx: &mut Context<Self>) {
+        let Some(terminal) = &mut self.terminal else {
+            return;
+        };
+        let application_cursor = terminal.screen().application_cursor();
+        let Some(bytes) = encode_key(
+            &event.keystroke,
+            event.prefer_character_input,
+            application_cursor,
+        ) else {
+            return;
+        };
+        terminal.write(&bytes);
     }
 
     /// Forward shell output from the PTY reader thread to the terminal model.
@@ -146,12 +170,25 @@ impl Workspace {
             window.is_window_active(),
         );
 
-        div().size_full().relative().child(
-            canvas(
-                |bounds, _window, _cx| bounds,
-                move |bounds, _state, window, cx| frame.paint(bounds, window, cx),
+        div()
+            .size_full()
+            .relative()
+            .track_focus(&self.focus_handle)
+            .key_context("Terminal")
+            .on_key_down(cx.listener(Self::on_key_down))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _event, window, cx| {
+                    this.focus_handle.focus(window, cx);
+                    cx.notify();
+                }),
             )
-            .size_full(),
-        )
+            .child(
+                canvas(
+                    |bounds, _window, _cx| bounds,
+                    move |bounds, _state, window, cx| frame.paint(bounds, window, cx),
+                )
+                .size_full(),
+            )
     }
 }

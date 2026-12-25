@@ -1,3 +1,4 @@
+mod input;
 mod palette;
 mod pty;
 mod render;
@@ -9,6 +10,7 @@ use async_channel::Receiver;
 use vt100::{Callbacks, Parser, Screen};
 
 use crate::shell::Shell;
+pub use self::input::encode_key;
 pub use self::palette::TerminalPalette;
 pub use self::pty::PtySession;
 pub use self::render::{GridMetrics, TerminalFrame, preferred_font_family};
@@ -90,6 +92,12 @@ impl Terminal {
 
     pub fn screen(&self) -> &Screen {
         self.parser.screen()
+    }
+
+    /// Sends input bytes to the shell. The shell may have already exited, in
+    /// which case the input is dropped.
+    pub fn write(&mut self, bytes: &[u8]) {
+        let _ = self.pty.write(bytes);
     }
 }
 
