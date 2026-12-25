@@ -1,5 +1,5 @@
 use gpui_kit::component::ThemeMode;
-use gpui_kit::{Hsla, rgb};
+use gpui_kit::{Hsla, rgb, rgba};
 use vt100::Color as AnsiColor;
 
 /// Terminal color scheme.
@@ -13,6 +13,7 @@ pub struct TerminalPalette {
     pub foreground: Hsla,
     pub cursor: Hsla,
     pub cursor_text: Hsla,
+    pub selection: Hsla,
     ansi: [Hsla; 16],
 }
 
@@ -32,6 +33,7 @@ impl TerminalPalette {
             foreground: hex(0xcccccc),
             cursor: hex(0xffffff),
             cursor_text: hex(0x0c0c0c),
+            selection: Hsla::from(rgba(0xffffff40)),
             ansi: [
                 hex(0x0c0c0c),
                 hex(0xc50f1f),
@@ -64,6 +66,7 @@ impl TerminalPalette {
             foreground: hex(0x383a42),
             cursor: hex(0x383a42),
             cursor_text: hex(0xfafafa),
+            selection: Hsla::from(rgba(0x383a4240)),
             ansi: [
                 hex(0x383a42),
                 hex(0xe45649),

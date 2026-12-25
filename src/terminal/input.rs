@@ -65,6 +65,22 @@ pub fn encode_key(
     }
 }
 
+/// Encodes pasted text as terminal input: line endings become carriage returns
+/// and, when the shell enabled bracketed paste mode, the text is wrapped so the
+/// shell does not treat it as typed input.
+pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
+    let normalized = text.replace("\r\n", "\n").replace('\n', "\r");
+    let mut bytes = Vec::with_capacity(normalized.len() + 12);
+    if bracketed {
+        bytes.extend_from_slice(b"\x1b[200~");
+    }
+    bytes.extend_from_slice(normalized.as_bytes());
+    if bracketed {
+        bytes.extend_from_slice(b"\x1b[201~");
+    }
+    bytes
+}
+
 fn encode_text(key: &str, text: Option<&str>, modifiers: Modifiers) -> Option<Vec<u8>> {
     if modifiers.control {
         let ch = match text {
@@ -262,6 +278,15 @@ mod tests {
         );
         assert_eq!(encode(&press("f5", None, Modifiers::none())), Some(b"\x1b[15~".to_vec()));
         assert_eq!(encode(&press("f12", None, Modifiers::none())), Some(b"\x1b[24~".to_vec()));
+    }
+
+    #[test]
+    fn encodes_pasted_text_with_and_without_bracketed_paste() {
+        assert_eq!(encode_paste("a\r\nb\nc\rd", false), b"a\rb\rc\rd".to_vec());
+        assert_eq!(
+            encode_paste("echo hi\r\n", true),
+            b"\x1b[200~echo hi\r\x1b[201~".to_vec()
+        );
     }
 
     #[test]

@@ -57,8 +57,13 @@ impl GridMetrics {
         }
     }
 
-    pub fn line_height(&self) -> Pixels {
-        self.line_height
+    /// The metrics needed to map pointer positions to grid cells.
+    pub fn geometry(&self) -> GridGeometry {
+        GridGeometry {
+            cell_width: self.cell_width,
+            line_height: self.line_height,
+            padding: self.padding,
+        }
     }
 
     /// The number of columns and rows that fit into a terminal area of `area`.
@@ -71,6 +76,63 @@ impl GridMetrics {
             cols.clamp(1., f32::from(u16::MAX)) as u16,
             rows.clamp(1., f32::from(u16::MAX)) as u16,
         )
+    }
+}
+
+/// Cell geometry used to translate pointer positions into grid coordinates.
+#[derive(Clone, Copy)]
+pub struct GridGeometry {
+    pub cell_width: Pixels,
+    pub line_height: Pixels,
+    pub padding: Pixels,
+}
+
+impl Default for GridGeometry {
+    fn default() -> Self {
+        Self {
+            cell_width: px(8.),
+            line_height: px(19.),
+            padding: px(8.),
+        }
+    }
+}
+
+/// A half-open text selection in visible screen cells: from `start` up to but
+/// not including `end`, in reading order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Selection {
+    start: (u16, u16),
+    end: (u16, u16),
+}
+
+impl Selection {
+    /// Selects from `anchor` through `head`, both included, in reading order.
+    pub fn between(anchor: (u16, u16), head: (u16, u16)) -> Option<Self> {
+        if anchor == head {
+            return None;
+        }
+        let (start, head) = if anchor < head {
+            (anchor, head)
+        } else {
+            (head, anchor)
+        };
+        Some(Self {
+            start,
+            end: (head.0, head.1.saturating_add(1)),
+        })
+    }
+
+    pub fn start(&self) -> (u16, u16) {
+        self.start
+    }
+
+    pub fn end(&self) -> (u16, u16) {
+        self.end
+    }
+
+    pub fn contains(&self, row: u16, col: u16) -> bool {
+        let cell = (row, col);
+        cell >= self.start && cell < self.end
     }
 }
 
@@ -135,6 +197,7 @@ impl TerminalFrame {
         palette: &TerminalPalette,
         metrics: &GridMetrics,
         cursor_visible: bool,
+        selection: Option<Selection>,
     ) -> Self {
         let (rows, cols) = screen.size();
         let (rows, cols) = (rows.get(), cols.get());
@@ -178,6 +241,11 @@ impl TerminalFrame {
                 }
                 if cell.dim() {
                     foreground = foreground.opacity(0.6);
+                }
+                if let Some(selection) = selection
+                    && selection.contains(row, col)
+                {
+                    background = palette.selection;
                 }
 
                 if background != palette.background {
@@ -344,5 +412,28 @@ fn flush_segment(
             text: SharedString::from(text),
             style,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_orders_endpoints_and_covers_half_open_cells() {
+        let selection = Selection::between((2, 5), (0, 3)).unwrap();
+        assert_eq!(selection.start(), (0, 3));
+        assert_eq!(selection.end(), (2, 6));
+        assert!(selection.contains(0, 3));
+        assert!(!selection.contains(0, 2));
+        assert!(selection.contains(1, 0));
+        assert!(selection.contains(2, 5));
+        assert!(!selection.contains(2, 6));
+
+        let single_row = Selection::between((1, 2), (1, 4)).unwrap();
+        assert!(single_row.contains(1, 2));
+        assert!(single_row.contains(1, 4));
+        assert!(!single_row.contains(1, 5));
+        assert!(Selection::between((1, 2), (1, 2)).is_none());
     }
 }

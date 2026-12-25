@@ -10,10 +10,12 @@ use async_channel::Receiver;
 use vt100::{Callbacks, Parser, Screen};
 
 use crate::shell::Shell;
-pub use self::input::encode_key;
+pub use self::input::{encode_key, encode_paste};
 pub use self::palette::TerminalPalette;
 pub use self::pty::PtySession;
-pub use self::render::{GridMetrics, TerminalFrame, preferred_font_family};
+pub use self::render::{
+    GridGeometry, GridMetrics, Selection, TerminalFrame, preferred_font_family,
+};
 
 /// Rows kept in the scrollback history.
 const SCROLLBACK_LEN: usize = 10_000;
@@ -101,16 +103,24 @@ impl Terminal {
     }
 
     /// Resizes the terminal grid and tells the shell about the new size.
-    pub fn resize(&mut self, cols: u16, rows: u16) {
+    /// Returns whether the size changed.
+    pub fn resize(&mut self, cols: u16, rows: u16) -> bool {
         let (Some(cols), Some(rows)) = (NonZeroU16::new(cols), NonZeroU16::new(rows)) else {
-            return;
+            return false;
         };
         let (current_rows, current_cols) = self.parser.screen().size();
         if (current_rows, current_cols) == (rows, cols) {
-            return;
+            return false;
         }
         self.parser.set_size(rows, cols);
         let _ = self.pty.resize(cols.get(), rows.get());
+        true
+    }
+
+    /// Types pasted text as terminal input.
+    pub fn paste(&mut self, text: &str) {
+        let bytes = encode_paste(text, self.parser.screen().bracketed_paste());
+        self.write(&bytes);
     }
 
     /// Scrolls the view `lines` rows up into the scrollback history.

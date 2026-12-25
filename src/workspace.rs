@@ -3,14 +3,16 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    Context, FocusHandle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, SharedString,
-    Styled as _, Subscription, Window, canvas, div, px, size,
+    ClipboardItem, Context, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+    Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString, Styled as _, Subscription,
+    Window, canvas, div, px, size,
 };
 
 use crate::shell;
 use crate::terminal::{
-    GridMetrics, Terminal, TerminalFrame, TerminalPalette, encode_key, preferred_font_family,
+    GridGeometry, GridMetrics, Selection, Terminal, TerminalFrame, TerminalPalette, encode_key,
+    preferred_font_family,
 };
 
 /// The application window: a title bar with the session tab above the terminal.
@@ -20,10 +22,12 @@ pub struct Workspace {
     focus_handle: FocusHandle,
     terminal: Option<Terminal>,
     startup_error: Option<SharedString>,
-    /// Height of one terminal row, used to turn pixel scroll deltas into rows.
-    line_height: Pixels,
+    geometry: GridGeometry,
     /// Fractional scroll lines carried over between smooth scroll events.
     pending_scroll_lines: f32,
+    selection: Option<Selection>,
+    /// The cell where the current left-button drag started.
+    drag_anchor: Option<(u16, u16)>,
     _activation_subscription: Subscription,
     _appearance_subscription: Subscription,
 }
@@ -52,20 +56,60 @@ impl Workspace {
             focus_handle,
             terminal,
             startup_error,
-            line_height: px(19.),
+            geometry: GridGeometry::default(),
             pending_scroll_lines: 0.,
+            selection: None,
+            drag_anchor: None,
             _activation_subscription: activation_subscription,
             _appearance_subscription: appearance_subscription,
         }
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        let modifiers = keystroke.modifiers;
+
+        if modifiers.control && !modifiers.alt && !modifiers.platform {
+            match keystroke.key.as_str() {
+                // Ctrl+Shift+C copies what is selected; with nothing selected it
+                // stays silent instead of interrupting the shell.
+                "c" if modifiers.shift => {
+                    self.copy_selection(cx);
+                    return;
+                }
+                // Ctrl+C copies when there is a selection, like a console window;
+                // otherwise it falls through and sends the interrupt character.
+                "c" if self.selection.is_some() => {
+                    self.copy_selection(cx);
+                    return;
+                }
+                "insert" => {
+                    self.copy_selection(cx);
+                    return;
+                }
+                "v" => {
+                    self.paste(cx);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if modifiers.shift
+            && !modifiers.control
+            && !modifiers.alt
+            && !modifiers.platform
+            && keystroke.key == "insert"
+        {
+            self.paste(cx);
+            return;
+        }
+
         let Some(terminal) = &mut self.terminal else {
             return;
         };
         let application_cursor = terminal.screen().application_cursor();
         let Some(bytes) = encode_key(
-            &event.keystroke,
+            keystroke,
             event.prefer_character_input,
             application_cursor,
         ) else {
@@ -76,7 +120,8 @@ impl Workspace {
             terminal.scroll_to_bottom();
         }
         terminal.write(&bytes);
-        if was_scrolled {
+        let had_selection = self.selection.take().is_some();
+        if was_scrolled || had_selection {
             cx.notify();
         }
     }
@@ -87,7 +132,7 @@ impl Workspace {
         };
         let lines = match event.delta {
             ScrollDelta::Lines(delta) => delta.y,
-            ScrollDelta::Pixels(delta) => delta.y.as_f32() / self.line_height.as_f32(),
+            ScrollDelta::Pixels(delta) => delta.y.as_f32() / self.geometry.line_height.as_f32(),
         };
         self.pending_scroll_lines += lines;
         let whole = self.pending_scroll_lines.trunc();
@@ -101,7 +146,109 @@ impl Workspace {
         } else {
             terminal.scroll_down(whole.unsigned_abs() as usize);
         }
+        self.selection = None;
+        self.drag_anchor = None;
         cx.notify();
+    }
+
+    fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_handle.focus(window, cx);
+        let Some(cell) = self.cell_at(event.position) else {
+            return;
+        };
+        self.drag_anchor = Some(cell);
+        if self.selection.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn on_right_mouse_down(
+        &mut self,
+        _event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_handle.focus(window, cx);
+        if self.selection.is_some() {
+            self.copy_selection(cx);
+        } else {
+            self.paste(cx);
+        }
+    }
+
+    fn on_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        let (Some(anchor), Some(cell)) = (self.drag_anchor, self.cell_at(event.position)) else {
+            return;
+        };
+        let selection = Selection::between(anchor, cell);
+        if selection != self.selection {
+            self.selection = selection;
+            cx.notify();
+        }
+    }
+
+    fn on_mouse_up(&mut self, _event: &MouseUpEvent, _window: &mut Window, _cx: &mut Context<Self>) {
+        self.drag_anchor = None;
+    }
+
+    /// The grid cell under a pointer position in window coordinates.
+    fn cell_at(&self, position: Point<Pixels>) -> Option<(u16, u16)> {
+        let terminal = self.terminal.as_ref()?;
+        let (rows, cols) = terminal.screen().size();
+        let (rows, cols) = (rows.get(), cols.get());
+        let geometry = self.geometry;
+        let col = (position.x - geometry.padding).as_f32() / geometry.cell_width.as_f32();
+        let row = (position.y - TITLE_BAR_HEIGHT - geometry.padding).as_f32()
+            / geometry.line_height.as_f32();
+        let col = col.floor().clamp(0., f32::from(cols - 1)) as u16;
+        let row = row.floor().clamp(0., f32::from(rows - 1)) as u16;
+        Some((row, col))
+    }
+
+    /// Copies the selected text to the clipboard and clears the selection.
+    /// Returns whether there was anything selected.
+    fn copy_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(selection) = self.selection.take() else {
+            return false;
+        };
+        if let Some(terminal) = &self.terminal {
+            let (start_row, start_col) = selection.start();
+            let (end_row, end_col) = selection.end();
+            let text = terminal
+                .screen()
+                .contents_between(start_row, start_col, end_row, end_col);
+            if !text.is_empty() {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    fn paste(&mut self, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return;
+        };
+        let Some(terminal) = &mut self.terminal else {
+            return;
+        };
+        let was_scrolled = terminal.screen().scrollback() != 0;
+        if was_scrolled {
+            terminal.scroll_to_bottom();
+        }
+        terminal.paste(&text);
+        let had_selection = self.selection.take().is_some();
+        if was_scrolled || had_selection {
+            cx.notify();
+        }
     }
 
     /// Forward shell output from the PTY reader thread to the terminal model.
@@ -204,9 +351,12 @@ impl Workspace {
             return;
         }
         let (cols, rows) = metrics.grid_size(size(viewport.width, area_height));
-        self.line_height = metrics.line_height();
-        if let Some(terminal) = &mut self.terminal {
-            terminal.resize(cols, rows);
+        self.geometry = metrics.geometry();
+        if let Some(terminal) = &mut self.terminal
+            && terminal.resize(cols, rows)
+        {
+            self.selection = None;
+            self.drag_anchor = None;
         }
     }
 
@@ -225,6 +375,7 @@ impl Workspace {
             palette,
             metrics,
             window.is_window_active(),
+            self.selection,
         );
 
         div()
@@ -234,13 +385,10 @@ impl Workspace {
             .key_context("Terminal")
             .on_key_down(cx.listener(Self::on_key_down))
             .on_scroll(cx.listener(Self::on_scroll))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _event, window, cx| {
-                    this.focus_handle.focus(window, cx);
-                    cx.notify();
-                }),
-            )
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .child(
                 canvas(
                     |bounds, _window, _cx| bounds,
