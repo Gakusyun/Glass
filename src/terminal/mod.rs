@@ -1,4 +1,6 @@
+mod palette;
 mod pty;
+mod render;
 
 use std::num::NonZeroU16;
 
@@ -7,7 +9,9 @@ use async_channel::Receiver;
 use vt100::{Callbacks, Parser, Screen};
 
 use crate::shell::Shell;
+pub use self::palette::TerminalPalette;
 pub use self::pty::PtySession;
+pub use self::render::{GridMetrics, TerminalFrame, preferred_font_family};
 
 /// Rows kept in the scrollback history.
 const SCROLLBACK_LEN: usize = 10_000;
@@ -84,7 +88,6 @@ impl Terminal {
         }
     }
 
-    #[allow(dead_code)] // read by the terminal renderer
     pub fn screen(&self) -> &Screen {
         self.parser.screen()
     }
