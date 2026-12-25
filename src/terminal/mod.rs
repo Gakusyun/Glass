@@ -112,6 +112,29 @@ impl Terminal {
         self.parser.set_size(rows, cols);
         let _ = self.pty.resize(cols.get(), rows.get());
     }
+
+    /// Scrolls the view `lines` rows up into the scrollback history.
+    pub fn scroll_up(&mut self, lines: usize) {
+        let offset = self.parser.screen().scrollback();
+        self.parser
+            .screen_mut()
+            .set_scrollback(offset.saturating_add(lines));
+    }
+
+    /// Scrolls the view `lines` rows back down toward the live screen.
+    pub fn scroll_down(&mut self, lines: usize) {
+        let offset = self.parser.screen().scrollback();
+        self.parser
+            .screen_mut()
+            .set_scrollback(offset.saturating_sub(lines));
+    }
+
+    /// Returns the view to the live screen.
+    pub fn scroll_to_bottom(&mut self) {
+        if self.parser.screen().scrollback() != 0 {
+            self.parser.screen_mut().set_scrollback(0);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -132,6 +155,37 @@ mod tests {
         // Zero is not a valid terminal size and is ignored.
         terminal.resize(0, 30);
         assert_eq!(terminal.screen().size().0.get(), 30);
+    }
+
+    #[test]
+    fn scrolls_through_history_and_returns_to_the_live_screen() {
+        let mut terminal = Terminal::spawn(&shell::detect()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        terminal.write(b"1..60\r");
+        loop {
+            while let Ok(chunk) = terminal.output().try_recv() {
+                terminal.process_output(&chunk);
+            }
+            if terminal.screen().contents().lines().any(|line| line.trim() == "60") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the shell did not print the numbered lines"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let live_top = terminal.screen().contents();
+        terminal.scroll_up(10);
+        assert_eq!(terminal.screen().scrollback(), 10);
+        assert_ne!(terminal.screen().contents(), live_top);
+        terminal.scroll_up(usize::MAX);
+        assert_eq!(terminal.screen().scrollback(), terminal.screen().scrollback_len());
+        terminal.scroll_down(5);
+        terminal.scroll_to_bottom();
+        assert_eq!(terminal.screen().scrollback(), 0);
+        assert_eq!(terminal.screen().contents(), live_top);
     }
 
     #[test]

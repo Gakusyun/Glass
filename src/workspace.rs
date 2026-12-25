@@ -4,8 +4,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     Context, FocusHandle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
-    canvas, div, px, size,
+    MouseButton, ParentElement as _, Pixels, Render, ScrollDelta, ScrollEvent, SharedString,
+    Styled as _, Subscription, Window, canvas, div, px, size,
 };
 
 use crate::shell;
@@ -20,6 +20,10 @@ pub struct Workspace {
     focus_handle: FocusHandle,
     terminal: Option<Terminal>,
     startup_error: Option<SharedString>,
+    /// Height of one terminal row, used to turn pixel scroll deltas into rows.
+    line_height: Pixels,
+    /// Fractional scroll lines carried over between smooth scroll events.
+    pending_scroll_lines: f32,
     _activation_subscription: Subscription,
     _appearance_subscription: Subscription,
 }
@@ -48,12 +52,14 @@ impl Workspace {
             focus_handle,
             terminal,
             startup_error,
+            line_height: px(19.),
+            pending_scroll_lines: 0.,
             _activation_subscription: activation_subscription,
             _appearance_subscription: appearance_subscription,
         }
     }
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, _cx: &mut Context<Self>) {
+    fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(terminal) = &mut self.terminal else {
             return;
         };
@@ -65,7 +71,37 @@ impl Workspace {
         ) else {
             return;
         };
+        let was_scrolled = terminal.screen().scrollback() != 0;
+        if was_scrolled {
+            terminal.scroll_to_bottom();
+        }
         terminal.write(&bytes);
+        if was_scrolled {
+            cx.notify();
+        }
+    }
+
+    fn on_scroll(&mut self, event: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(terminal) = &mut self.terminal else {
+            return;
+        };
+        let lines = match event.delta {
+            ScrollDelta::Lines(delta) => delta.y,
+            ScrollDelta::Pixels(delta) => delta.y.as_f32() / self.line_height.as_f32(),
+        };
+        self.pending_scroll_lines += lines;
+        let whole = self.pending_scroll_lines.trunc();
+        if whole == 0. {
+            return;
+        }
+        self.pending_scroll_lines -= whole;
+        let whole = whole as i32;
+        if whole > 0 {
+            terminal.scroll_up(whole as usize);
+        } else {
+            terminal.scroll_down(whole.unsigned_abs() as usize);
+        }
+        cx.notify();
     }
 
     /// Forward shell output from the PTY reader thread to the terminal model.
@@ -168,6 +204,7 @@ impl Workspace {
             return;
         }
         let (cols, rows) = metrics.grid_size(size(viewport.width, area_height));
+        self.line_height = metrics.line_height();
         if let Some(terminal) = &mut self.terminal {
             terminal.resize(cols, rows);
         }
@@ -196,6 +233,7 @@ impl Workspace {
             .track_focus(&self.focus_handle)
             .key_context("Terminal")
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_scroll(cx.listener(Self::on_scroll))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _event, window, cx| {

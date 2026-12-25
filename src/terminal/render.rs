@@ -57,6 +57,10 @@ impl GridMetrics {
         }
     }
 
+    pub fn line_height(&self) -> Pixels {
+        self.line_height
+    }
+
     /// The number of columns and rows that fit into a terminal area of `area`.
     pub fn grid_size(&self, area: Size<Pixels>) -> (u16, u16) {
         let width = (area.width - self.padding * 2.).as_f32();
