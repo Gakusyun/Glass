@@ -1,0 +1,120 @@
+mod pty;
+
+use std::num::NonZeroU16;
+
+use anyhow::Result;
+use async_channel::Receiver;
+use vt100::{Callbacks, Parser, Screen};
+
+use crate::shell::Shell;
+pub use self::pty::PtySession;
+
+/// Rows kept in the scrollback history.
+const SCROLLBACK_LEN: usize = 10_000;
+const DEFAULT_ROWS: NonZeroU16 = match NonZeroU16::new(24) {
+    Some(rows) => rows,
+    None => unreachable!(),
+};
+const DEFAULT_COLS: NonZeroU16 = match NonZeroU16::new(80) {
+    Some(cols) => cols,
+    None => unreachable!(),
+};
+
+/// Replies to terminal queries that `vt100` leaves to the host.
+#[derive(Default)]
+struct TerminalCallbacks {
+    replies: Vec<u8>,
+}
+
+impl Callbacks for TerminalCallbacks {
+    fn unhandled_csi(
+        &mut self,
+        screen: &mut Screen,
+        intermediate: Option<u8>,
+        _intermediate2: Option<u8>,
+        params: &[&[u16]],
+        action: char,
+    ) {
+        if intermediate.is_some() {
+            return;
+        }
+        let first = params.first().and_then(|param| param.first().copied());
+        match (action, first) {
+            // Device Status Report. ConPTY asks for the cursor position and
+            // waits for the reply before it sends more output.
+            ('n', Some(6)) => {
+                let (row, col) = screen.cursor_position();
+                self.replies
+                    .extend_from_slice(format!("\x1b[{};{}R", row + 1, col + 1).as_bytes());
+            }
+            ('n', Some(5)) => self.replies.extend_from_slice(b"\x1b[0n"),
+            _ => {}
+        }
+    }
+}
+
+/// The terminal session model: a shell running in a PTY and its parsed screen.
+pub struct Terminal {
+    parser: Parser<TerminalCallbacks>,
+    pty: PtySession,
+}
+
+impl Terminal {
+    pub fn spawn(shell: &Shell) -> Result<Self> {
+        let pty = PtySession::spawn(shell.program(), DEFAULT_COLS.get(), DEFAULT_ROWS.get())?;
+        let parser = Parser::new_with_callbacks(
+            DEFAULT_ROWS,
+            DEFAULT_COLS,
+            SCROLLBACK_LEN,
+            TerminalCallbacks::default(),
+        );
+        Ok(Self { parser, pty })
+    }
+
+    pub fn output(&self) -> &Receiver<Vec<u8>> {
+        self.pty.output()
+    }
+
+    pub fn process_output(&mut self, bytes: &[u8]) {
+        self.parser.process(bytes);
+        let replies = std::mem::take(&mut self.parser.callbacks_mut().replies);
+        if !replies.is_empty() {
+            // The shell may already have exited; there is nobody left to answer.
+            let _ = self.pty.write(&replies);
+        }
+    }
+
+    #[allow(dead_code)] // read by the terminal renderer
+    pub fn screen(&self) -> &Screen {
+        self.parser.screen()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::shell;
+
+    #[test]
+    fn starts_a_shell_and_parses_its_prompt() {
+        let mut terminal = Terminal::spawn(&shell::detect()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut received_output = false;
+        while Instant::now() < deadline {
+            while let Ok(chunk) = terminal.output().try_recv() {
+                terminal.process_output(&chunk);
+                received_output = true;
+            }
+            if received_output && !terminal.screen().contents().trim().is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!(
+            "the shell did not draw its prompt: {:?}",
+            terminal.screen().contents()
+        );
+    }
+}
