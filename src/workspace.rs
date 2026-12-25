@@ -1,10 +1,11 @@
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, Theme, TitleBar, h_flex, v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, TITLE_BAR_HEIGHT, Theme, TitleBar, h_flex,
+    v_flex,
 };
 use gpui_kit::{
     Context, FocusHandle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
-    canvas, div,
+    canvas, div, px, size,
 };
 
 use crate::shell;
@@ -97,20 +98,23 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = match (&self.terminal, &self.startup_error) {
-            (Some(terminal), _) => self
-                .render_terminal(terminal, window, cx)
-                .into_any_element(),
-            (None, Some(error)) => div()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .p_4()
-                .text_sm()
-                .text_color(cx.theme().danger)
-                .child(error.clone())
-                .into_any_element(),
-            (None, None) => div().flex_1().min_h_0().w_full().into_any_element(),
+        let palette = TerminalPalette::for_mode(cx.theme().mode);
+        let content = if self.terminal.is_some() {
+            let metrics = GridMetrics::new(self.font_family.clone(), window);
+            self.sync_terminal_size(window, &metrics);
+            self.render_terminal(&palette, &metrics, window, cx)
+                .into_any_element()
+        } else {
+            let area = div().flex_1().min_h_0().w_full();
+            match &self.startup_error {
+                Some(error) => area
+                    .p_4()
+                    .text_sm()
+                    .text_color(cx.theme().danger)
+                    .child(error.clone())
+                    .into_any_element(),
+                None => area.into_any_element(),
+            }
         };
 
         v_flex()
@@ -155,18 +159,34 @@ impl Workspace {
             .child(div().whitespace_nowrap().child(self.shell_name.clone()))
     }
 
+    /// Keeps the terminal grid and PTY size matched to the viewport. The
+    /// terminal area is everything below the title bar.
+    fn sync_terminal_size(&mut self, window: &Window, metrics: &GridMetrics) {
+        let viewport = window.viewport_size();
+        let area_height = viewport.height - TITLE_BAR_HEIGHT;
+        if viewport.width <= px(0.) || area_height <= px(0.) {
+            return;
+        }
+        let (cols, rows) = metrics.grid_size(size(viewport.width, area_height));
+        if let Some(terminal) = &mut self.terminal {
+            terminal.resize(cols, rows);
+        }
+    }
+
     fn render_terminal(
         &self,
-        terminal: &Terminal,
+        palette: &TerminalPalette,
+        metrics: &GridMetrics,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let palette = TerminalPalette::for_mode(cx.theme().mode);
-        let metrics = GridMetrics::new(self.font_family.clone(), window);
+        let Some(terminal) = &self.terminal else {
+            return div();
+        };
         let frame = TerminalFrame::capture(
             terminal.screen(),
-            &palette,
-            &metrics,
+            palette,
+            metrics,
             window.is_window_active(),
         );
 

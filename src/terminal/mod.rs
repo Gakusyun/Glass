@@ -99,6 +99,19 @@ impl Terminal {
     pub fn write(&mut self, bytes: &[u8]) {
         let _ = self.pty.write(bytes);
     }
+
+    /// Resizes the terminal grid and tells the shell about the new size.
+    pub fn resize(&mut self, cols: u16, rows: u16) {
+        let (Some(cols), Some(rows)) = (NonZeroU16::new(cols), NonZeroU16::new(rows)) else {
+            return;
+        };
+        let (current_rows, current_cols) = self.parser.screen().size();
+        if (current_rows, current_cols) == (rows, cols) {
+            return;
+        }
+        self.parser.set_size(rows, cols);
+        let _ = self.pty.resize(cols.get(), rows.get());
+    }
 }
 
 #[cfg(test)]
@@ -107,6 +120,19 @@ mod tests {
 
     use super::*;
     use crate::shell;
+
+    #[test]
+    fn resizes_the_screen_grid() {
+        let mut terminal = Terminal::spawn(&shell::detect()).unwrap();
+        terminal.resize(100, 30);
+        assert_eq!(
+            terminal.screen().size(),
+            (NonZeroU16::new(30).unwrap(), NonZeroU16::new(100).unwrap())
+        );
+        // Zero is not a valid terminal size and is ignored.
+        terminal.resize(0, 30);
+        assert_eq!(terminal.screen().size().0.get(), 30);
+    }
 
     #[test]
     fn starts_a_shell_and_parses_its_prompt() {

@@ -1,6 +1,6 @@
 use gpui_kit::{
-    App, Bounds, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, SharedString, TextAlign,
-    TextRun, TextSystem, UnderlineStyle, Window, fill, point, px, rems, size,
+    App, Bounds, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, SharedString, Size,
+    TextAlign, TextRun, TextSystem, UnderlineStyle, Window, fill, point, px, rems, size,
 };
 use vt100::{CursorStyle, Screen};
 
@@ -55,6 +55,18 @@ impl GridMetrics {
             line_height,
             padding: rems(0.5).to_pixels(rem_size),
         }
+    }
+
+    /// The number of columns and rows that fit into a terminal area of `area`.
+    pub fn grid_size(&self, area: Size<Pixels>) -> (u16, u16) {
+        let width = (area.width - self.padding * 2.).as_f32();
+        let height = (area.height - self.padding * 2.).as_f32();
+        let cols = (width / self.cell_width.as_f32()).floor();
+        let rows = (height / self.line_height.as_f32()).floor();
+        (
+            cols.clamp(1., f32::from(u16::MAX)) as u16,
+            rows.clamp(1., f32::from(u16::MAX)) as u16,
+        )
     }
 }
 

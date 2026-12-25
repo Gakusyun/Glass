@@ -71,7 +71,6 @@ impl PtySession {
         self.writer.flush()
     }
 
-    #[allow(dead_code)] // used when the terminal view resizes the session
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         self.master
             .resize(PtySize {
