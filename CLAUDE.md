@@ -26,6 +26,8 @@ cargo run --features driver              # 带 gpui-kit driver 启动（GPUI_KIT
 
 测试都写在各模块的 `#[cfg(test)] mod tests` 里。`terminal::tests` 的用例会真的启动默认 shell 并等待提示符，依赖 Windows 的 ConPTY（约 0.1–1 秒/个）。
 
+发布构建在 `Cargo.toml` 的 `[profile.release]` 里做了瘦身（`opt-level = "s"` + fat LTO + `codegen-units = 1` + `panic = "abort"` + `strip`），`target/release/Glass.exe` 约 11 MiB（默认 profile 约 25 MiB）。改 profile 会触发全量重编（约 5 分钟）。
+
 ## 架构
 
 单 crate 二进制（Rust edition 2024）的原生 Windows 终端模拟器：GPUI 视图 + portable-pty（ConPTY）+ vt100 解析器。

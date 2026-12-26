@@ -18,3 +18,12 @@ vt100 = "0.18.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Globalization"] }
+
+# 发布包体积优先：默认 release 约 25 MiB，此配置约 11 MiB（-56%）。
+# 改这里会触发全量重编（约 5 分钟）。
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
