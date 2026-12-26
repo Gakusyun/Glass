@@ -1,0 +1,42 @@
+{
+  "_version": 1,
+  "shell": {
+    "start_failed": "Couldn’t start the shell: %{error}"
+  },
+  "settings": {
+    "tooltip": "Settings",
+    "title": "Settings",
+    "page": {
+      "terminal": "Terminal",
+      "general": "General"
+    },
+    "group": {
+      "font": "Font",
+      "cursor": "Cursor",
+      "colors": "Colors",
+      "interface": "Interface"
+    },
+    "font": {
+      "family": "Font family",
+      "family_description": "Monospace fonts are listed first.",
+      "placeholder": "Select a font",
+      "search_placeholder": "Search fonts…",
+      "size": "Font size (px)",
+      "size_description": "Between 8 and 36 pixels.",
+      "line_height": "Line height",
+      "line_height_description": "A multiple of the font size, from 1.0 to 2.0."
+    },
+    "cursor": {
+      "shape": "Cursor shape",
+      "shape_follow_program": "Follow program",
+      "shape_block": "Block",
+      "shape_underline": "Underline",
+      "shape_bar": "Vertical bar",
+      "blink": "Blink cursor"
+    },
+    "color_scheme": "Color scheme",
+    "color_scheme_follow_system": "Follow system",
+    "language": "Language",
+    "language_follow_system": "Follow system"
+  }
+}

@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+rust_i18n::i18n!("locales", fallback = "en");
+
+mod i18n;
+mod settings;
 mod shell;
 mod terminal;
 mod workspace;
@@ -15,12 +19,13 @@ fn main() {
             gpui_kit::init(cx);
             Theme::sync_system_appearance(None, cx);
 
+            let mut settings = settings::AppSettings::load();
+            settings.retain_installed_font(&cx.text_system().all_font_names());
+            i18n::apply_locale(&settings);
+            cx.set_global(settings);
+
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(
-                    None,
-                    size(px(1040.), px(680.)),
-                    cx,
-                )),
+                window_bounds: Some(WindowBounds::centered(None, size(px(1040.), px(680.)), cx)),
                 window_min_size: Some(size(px(640.), px(400.))),
                 ..TitleBar::window_options()
             };

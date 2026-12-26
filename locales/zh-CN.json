@@ -1,0 +1,42 @@
+{
+  "_version": 1,
+  "shell": {
+    "start_failed": "无法启动 shell：%{error}"
+  },
+  "settings": {
+    "tooltip": "设置",
+    "title": "设置",
+    "page": {
+      "terminal": "终端",
+      "general": "通用"
+    },
+    "group": {
+      "font": "字体",
+      "cursor": "光标",
+      "colors": "配色",
+      "interface": "界面"
+    },
+    "font": {
+      "family": "字体",
+      "family_description": "等宽字体排在列表前面。",
+      "placeholder": "选择字体",
+      "search_placeholder": "搜索字体…",
+      "size": "字号（像素）",
+      "size_description": "范围 8–36 像素。",
+      "line_height": "行高",
+      "line_height_description": "字号的倍数，范围 1.0–2.0。"
+    },
+    "cursor": {
+      "shape": "光标样式",
+      "shape_follow_program": "跟随程序",
+      "shape_block": "方块",
+      "shape_underline": "下划线",
+      "shape_bar": "竖线",
+      "blink": "光标闪烁"
+    },
+    "color_scheme": "配色主题",
+    "color_scheme_follow_system": "跟随系统",
+    "language": "语言",
+    "language_follow_system": "跟随系统"
+  }
+}
