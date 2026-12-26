@@ -1,19 +1,21 @@
 use std::time::Duration;
 
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, TITLE_BAR_HEIGHT, Theme, TitleBar, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, TITLE_BAR_HEIGHT, Theme, TitleBar,
+    button::{Button, ButtonVariants as _},
+    h_flex, v_flex,
 };
 use gpui_kit::{
-    ClipboardItem, Context, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
-    Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString, Styled as _, Subscription,
-    Window, canvas, div, px, size,
+    AnyWindowHandle, AppContext as _, ClickEvent, ClipboardItem, Context, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollDelta,
+    ScrollEvent, SharedString, Styled as _, Subscription, Window, WindowBounds, WindowOptions,
+    canvas, div, px, size,
 };
 
 use rust_i18n::t;
 
-use crate::settings::{AppSettings, CursorStyleSetting};
+use crate::settings::{AppSettings, CursorStyleSetting, SettingsWindow};
 use crate::shell;
 use crate::terminal::{
     CursorShape, GridGeometry, GridMetrics, Selection, Terminal, TerminalFrame, TerminalPalette,
@@ -37,8 +39,11 @@ pub struct Workspace {
     drag_anchor: Option<(u16, u16)>,
     /// Whether the blinking cursor is currently in its visible phase.
     cursor_blink_phase: bool,
+    /// The settings window opened from the title bar, if it is still open.
+    settings_window: Option<AnyWindowHandle>,
     _activation_subscription: Subscription,
     _appearance_subscription: Subscription,
+    _window_close_subscription: Subscription,
 }
 
 impl Workspace {
@@ -48,6 +53,14 @@ impl Workspace {
         let activation_subscription = cx.observe_window_activation(window, |_, _, cx| cx.notify());
         let appearance_subscription = window.observe_window_appearance(|window, cx| {
             Theme::sync_system_appearance(Some(window), cx)
+        });
+        // The terminal window owns the app: closing it also closes an open
+        // settings window instead of leaving the app running without a shell.
+        let main_window_id = window.window_handle().window_id();
+        let window_close_subscription = cx.on_window_closed(move |app, closed_id| {
+            if closed_id == main_window_id {
+                app.quit();
+            }
         });
         Self::spawn_cursor_blink(window, cx);
 
@@ -72,8 +85,10 @@ impl Workspace {
             selection: None,
             drag_anchor: None,
             cursor_blink_phase: true,
+            settings_window: None,
             _activation_subscription: activation_subscription,
             _appearance_subscription: appearance_subscription,
+            _window_close_subscription: window_close_subscription,
         }
     }
 
@@ -386,18 +401,58 @@ impl Render for Workspace {
 
 impl Workspace {
     fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        TitleBar::new().child(
-            h_flex()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Glass"),
-                )
-                .child(self.render_session_tab(cx)),
-        )
+        let settings_label = SharedString::from(t!("settings.tooltip").to_string());
+        TitleBar::new()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Glass"),
+                    )
+                    .child(self.render_session_tab(cx)),
+            )
+            .child(
+                Button::new("open-settings")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Settings)
+                    .tooltip(settings_label.clone())
+                    .accessibility_label(settings_label)
+                    .on_click(cx.listener(Self::open_settings)),
+            )
+    }
+
+    /// Opens the settings window, or brings the existing one to the front.
+    fn open_settings(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(handle) = self.settings_window {
+            if handle
+                .update(cx, |_, window, _| window.activate_window())
+                .is_ok()
+            {
+                return;
+            }
+            self.settings_window = None;
+        }
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(820.), px(600.)), cx)),
+            window_min_size: Some(size(px(600.), px(420.))),
+            ..TitleBar::window_options()
+        };
+        let task = gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| SettingsWindow::new(window, cx))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok((handle, _)) = task.await {
+                let _ = this.update_in(cx, |workspace, _window, _cx| {
+                    workspace.settings_window = Some(handle);
+                });
+            }
+        })
+        .detach();
     }
 
     /// The single session tab. It is presentation only until multiple sessions exist.
