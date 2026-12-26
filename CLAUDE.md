@@ -61,6 +61,7 @@ ConPTY ── 读线程 ──▶ async_channel<Vec<u8>> ──▶ Workspace 的
 - **IME/中文输入未实现**：没有实现 GPUI 的 `EntityInputHandler`，所以 `WM_CHAR` 文本会被丢弃，输入只靠 `on_key_down` 的 `Keystroke`（ASCII 与键盘布局直接产生的字符）。需要中文输入时要接入输入法处理。
 - **键盘拦截顺序**：`on_key_down` 先处理复制/粘贴快捷键，再 `encode_key`；`Ctrl+C` 仅在存在选区时复制，否则继续发送 `0x03` 中断。
 - **选区**在滚动、resize、输入、复制后清空；回看历史时隐藏光标；鼠标位置到行列的换算在 `Workspace::cell_at`，依赖 `geometry` 和终端区从 `TITLE_BAR_HEIGHT` 开始（改布局时同步改 `sync_terminal_size`）。
+- **标题栏里的可点击控件要 `occlude()`**：gpui-component `TitleBar` 的 `bar` 区域带 `WindowControlArea::Drag`，Windows 上 `WM_NCHITTEST` 会把它判成 `HTCAPTION`，按下变成标题栏拖动、释放被系统吞掉，`on_click` 不会触发（driver 模拟点击不经过系统命中测试，所以测不出来）。放在标题栏里的交互控件必须包一层 `div().occlude()` 让系统命中测试回落到客户区。
 - `sync_terminal_size` 在 `render` 里调用是幂等的：`Terminal::resize` 尺寸没变返回 `false`，不会反复惊动 PTY。
 - 依赖：`gpui-kit = "=1.1.0"`、`portable-pty 0.9`、`vt100 0.18`、`async-channel 2`、`anyhow 1`、`rust-i18n 4.2`、`serde`/`serde_json`、`windows-sys`（Win32_Globalization）；`driver` feature 仅供界面调试。
 
