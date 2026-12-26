@@ -36,15 +36,21 @@ pub struct GridMetrics {
 }
 
 impl GridMetrics {
-    pub fn new(font_family: SharedString, window: &Window) -> Self {
+    /// Computes the grid metrics for a terminal font size in pixels and a line
+    /// height expressed as a multiple of that font size.
+    pub fn new(
+        font_family: SharedString,
+        font_size: Pixels,
+        line_height_factor: f32,
+        window: &Window,
+    ) -> Self {
         let font = Font {
             family: font_family,
             fallbacks: Some(FontFallbacks::from_fonts(vec!["Consolas".into()])),
             ..Default::default()
         };
         let rem_size = window.rem_size();
-        let font_size = rems(0.875).to_pixels(rem_size);
-        let line_height = (font_size * 1.35).round();
+        let line_height = (font_size * line_height_factor).round();
         let text_system = window.text_system();
         let font_id = text_system.resolve_font(&font);
         let cell_width = text_system.layout_width(font_id, font_size, 'M');
@@ -136,11 +142,23 @@ impl Selection {
     }
 }
 
+/// The shape drawn for the terminal cursor.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum CursorShape {
+pub enum CursorShape {
     Block,
     Underline,
     Bar,
+}
+
+impl CursorShape {
+    /// The shape a terminal program requested through its cursor style.
+    pub fn from_terminal(style: CursorStyle) -> Self {
+        match style {
+            CursorStyle::BlinkUnderline | CursorStyle::SteadyUnderline => Self::Underline,
+            CursorStyle::BlinkVerticalBar | CursorStyle::SteadyVerticalBar => Self::Bar,
+            _ => Self::Block,
+        }
+    }
 }
 
 struct CursorState {
@@ -197,6 +215,7 @@ impl TerminalFrame {
         palette: &TerminalPalette,
         metrics: &GridMetrics,
         cursor_visible: bool,
+        cursor_shape: Option<CursorShape>,
         selection: Option<Selection>,
     ) -> Self {
         let (rows, cols) = screen.size();
@@ -207,15 +226,8 @@ impl TerminalFrame {
             (row < rows && col < cols).then(|| CursorState {
                 row,
                 col,
-                shape: match screen.cursor_style() {
-                    CursorStyle::BlinkUnderline | CursorStyle::SteadyUnderline => {
-                        CursorShape::Underline
-                    }
-                    CursorStyle::BlinkVerticalBar | CursorStyle::SteadyVerticalBar => {
-                        CursorShape::Bar
-                    }
-                    _ => CursorShape::Block,
-                },
+                shape: cursor_shape
+                    .unwrap_or_else(|| CursorShape::from_terminal(screen.cursor_style())),
                 color: palette.cursor,
             })
         } else {
@@ -357,9 +369,7 @@ impl TerminalFrame {
                     point(x, y + self.line_height - px(2.)),
                     size(self.cell_width, px(2.)),
                 ),
-                CursorShape::Bar => {
-                    Bounds::new(point(x, y), size(px(2.), self.line_height))
-                }
+                CursorShape::Bar => Bounds::new(point(x, y), size(px(2.), self.line_height)),
             };
             window.paint_quad(fill(cursor_bounds, cursor.color));
         }
@@ -396,7 +406,14 @@ impl TerminalFrame {
                 };
                 let line =
                     text_system.shape_line(segment.text.clone(), self.font_size, &[run], None);
-                let _ = line.paint(point(x, y), self.line_height, TextAlign::Left, None, window, cx);
+                let _ = line.paint(
+                    point(x, y),
+                    self.line_height,
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
             }
         }
     }

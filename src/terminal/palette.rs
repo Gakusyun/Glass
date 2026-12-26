@@ -2,11 +2,13 @@ use gpui_kit::component::ThemeMode;
 use gpui_kit::{Hsla, rgb, rgba};
 use vt100::Color as AnsiColor;
 
+use crate::settings::ColorSchemeSetting;
+
 /// Terminal color scheme.
 ///
 /// These are data colors: the shell selects them through ANSI sequences, so
 /// they live here instead of coming from the application theme. The scheme
-/// follows the app's light or dark mode.
+/// either follows the app's light or dark mode or is pinned by the settings.
 #[derive(Clone, Copy, Debug)]
 pub struct TerminalPalette {
     pub background: Hsla,
@@ -23,6 +25,18 @@ impl TerminalPalette {
             Self::dark()
         } else {
             Self::light()
+        }
+    }
+
+    /// The palette chosen by the color scheme setting.
+    pub fn for_settings(scheme: ColorSchemeSetting, mode: ThemeMode) -> Self {
+        match scheme {
+            ColorSchemeSetting::FollowSystem => Self::for_mode(mode),
+            ColorSchemeSetting::Campbell => Self::dark(),
+            ColorSchemeSetting::OneHalfLight => Self::light(),
+            ColorSchemeSetting::Dracula => Self::dracula(),
+            ColorSchemeSetting::SolarizedDark => Self::solarized_dark(),
+            ColorSchemeSetting::SolarizedLight => Self::solarized_light(),
         }
     }
 
@@ -84,6 +98,97 @@ impl TerminalPalette {
                 hex(0xa626a4),
                 hex(0x0997b3),
                 hex(0x1f2024),
+            ],
+        }
+    }
+
+    /// The "Dracula" scheme.
+    pub fn dracula() -> Self {
+        Self {
+            background: hex(0x282a36),
+            foreground: hex(0xf8f8f2),
+            cursor: hex(0xf8f8f2),
+            cursor_text: hex(0x282a36),
+            selection: Hsla::from(rgba(0x44475a80)),
+            ansi: [
+                hex(0x21222c),
+                hex(0xff5555),
+                hex(0x50fa7b),
+                hex(0xf1fa8c),
+                hex(0xbd93f9),
+                hex(0xff79c6),
+                hex(0x8be9fd),
+                hex(0xf8f8f2),
+                hex(0x6272a4),
+                hex(0xff6e6e),
+                hex(0x69ff94),
+                hex(0xffffa5),
+                hex(0xd6acff),
+                hex(0xff92df),
+                hex(0xa4ffff),
+                hex(0xffffff),
+            ],
+        }
+    }
+
+    /// The "Solarized Dark" scheme.
+    pub fn solarized_dark() -> Self {
+        Self {
+            background: hex(0x002b36),
+            foreground: hex(0x839496),
+            cursor: hex(0x839496),
+            cursor_text: hex(0x002b36),
+            selection: Hsla::from(rgba(0x073642cc)),
+            ansi: [
+                hex(0x073642),
+                hex(0xdc322f),
+                hex(0x859900),
+                hex(0xb58900),
+                hex(0x268bd2),
+                hex(0xd33682),
+                hex(0x2aa198),
+                hex(0xeee8d5),
+                hex(0x002b36),
+                hex(0xcb4b16),
+                hex(0x586e75),
+                hex(0x657b83),
+                hex(0x839496),
+                hex(0x6c71c4),
+                hex(0x93a1a1),
+                hex(0xfdf6e3),
+            ],
+        }
+    }
+
+    /// The "Solarized Light" scheme.
+    ///
+    /// Like One Half Light, ANSI white and bright white are darkened from the
+    /// canonical base2/base3 values so PSReadLine's typed arguments stay
+    /// readable on the light background.
+    pub fn solarized_light() -> Self {
+        Self {
+            background: hex(0xfdf6e3),
+            foreground: hex(0x657b83),
+            cursor: hex(0x657b83),
+            cursor_text: hex(0xfdf6e3),
+            selection: Hsla::from(rgba(0x586e7580)),
+            ansi: [
+                hex(0x073642),
+                hex(0xdc322f),
+                hex(0x859900),
+                hex(0xb58900),
+                hex(0x268bd2),
+                hex(0xd33682),
+                hex(0x2aa198),
+                hex(0x586e75),
+                hex(0x002b36),
+                hex(0xcb4b16),
+                hex(0x586e75),
+                hex(0x657b83),
+                hex(0x839496),
+                hex(0x6c71c4),
+                hex(0x93a1a1),
+                hex(0x073642),
             ],
         }
     }
@@ -151,5 +256,41 @@ mod tests {
             palette.resolve(AnsiColor::Rgb(0x12, 0x34, 0x56), default),
             hex(0x123456)
         );
+    }
+
+    #[test]
+    fn each_scheme_selects_its_own_palette() {
+        assert_eq!(
+            TerminalPalette::for_settings(ColorSchemeSetting::Campbell, ThemeMode::Light)
+                .background,
+            TerminalPalette::dark().background
+        );
+        assert_eq!(
+            TerminalPalette::for_settings(ColorSchemeSetting::OneHalfLight, ThemeMode::Dark)
+                .background,
+            TerminalPalette::light().background
+        );
+        assert_eq!(
+            TerminalPalette::for_settings(ColorSchemeSetting::Dracula, ThemeMode::Light).background,
+            TerminalPalette::dracula().background
+        );
+        assert_ne!(
+            TerminalPalette::solarized_dark().background,
+            TerminalPalette::solarized_light().background
+        );
+    }
+
+    #[test]
+    fn light_schemes_keep_ansi_white_readable() {
+        for palette in [TerminalPalette::light(), TerminalPalette::solarized_light()] {
+            for index in [7, 15] {
+                let white = palette.indexed(index);
+                let difference = (white.l - palette.background.l).abs();
+                assert!(
+                    difference > 0.25,
+                    "ANSI {index} is too close to the light background"
+                );
+            }
+        }
     }
 }

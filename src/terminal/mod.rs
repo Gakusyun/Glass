@@ -9,13 +9,13 @@ use anyhow::Result;
 use async_channel::Receiver;
 use vt100::{Callbacks, Parser, Screen};
 
-use crate::shell::Shell;
 pub use self::input::{encode_key, encode_paste};
 pub use self::palette::TerminalPalette;
 pub use self::pty::PtySession;
 pub use self::render::{
-    GridGeometry, GridMetrics, Selection, TerminalFrame, preferred_font_family,
+    CursorShape, GridGeometry, GridMetrics, Selection, TerminalFrame, preferred_font_family,
 };
+use crate::shell::Shell;
 
 /// Rows kept in the scrollback history.
 const SCROLLBACK_LEN: usize = 10_000;
@@ -181,7 +181,12 @@ mod tests {
             while let Ok(chunk) = terminal.output().try_recv() {
                 terminal.process_output(&chunk);
             }
-            if terminal.screen().contents().lines().any(|line| line.trim() == "60") {
+            if terminal
+                .screen()
+                .contents()
+                .lines()
+                .any(|line| line.trim() == "60")
+            {
                 break;
             }
             assert!(
@@ -196,7 +201,10 @@ mod tests {
         assert_eq!(terminal.screen().scrollback(), 10);
         assert_ne!(terminal.screen().contents(), live_top);
         terminal.scroll_up(usize::MAX);
-        assert_eq!(terminal.screen().scrollback(), terminal.screen().scrollback_len());
+        assert_eq!(
+            terminal.screen().scrollback(),
+            terminal.screen().scrollback_len()
+        );
         terminal.scroll_down(5);
         terminal.scroll_to_bottom();
         assert_eq!(terminal.screen().scrollback(), 0);

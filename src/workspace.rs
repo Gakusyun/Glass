@@ -11,18 +11,23 @@ use gpui_kit::{
     Window, canvas, div, px, size,
 };
 
+use rust_i18n::t;
+
+use crate::settings::{AppSettings, CursorStyleSetting};
 use crate::shell;
 use crate::terminal::{
-    GridGeometry, GridMetrics, Selection, Terminal, TerminalFrame, TerminalPalette, encode_key,
-    preferred_font_family,
+    CursorShape, GridGeometry, GridMetrics, Selection, Terminal, TerminalFrame, TerminalPalette,
+    encode_key, preferred_font_family,
 };
 
 /// The application window: a title bar with the session tab above the terminal.
 pub struct Workspace {
     shell_name: SharedString,
-    font_family: SharedString,
+    /// The font used when the settings do not name one explicitly.
+    preferred_font_family: SharedString,
     focus_handle: FocusHandle,
     terminal: Option<Terminal>,
+    /// The shell startup error, without the localized prefix.
     startup_error: Option<SharedString>,
     geometry: GridGeometry,
     /// Fractional scroll lines carried over between smooth scroll events.
@@ -41,23 +46,24 @@ impl Workspace {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let activation_subscription = cx.observe_window_activation(window, |_, _, cx| cx.notify());
-        let appearance_subscription = window
-            .observe_window_appearance(|window, cx| Theme::sync_system_appearance(Some(window), cx));
+        let appearance_subscription = window.observe_window_appearance(|window, cx| {
+            Theme::sync_system_appearance(Some(window), cx)
+        });
         Self::spawn_cursor_blink(window, cx);
 
         let shell = shell::detect();
         let shell_name = shell.display_name().into();
-        let font_family = preferred_font_family(cx.text_system());
+        let preferred_font_family = preferred_font_family(cx.text_system());
         let (terminal, startup_error) = match Terminal::spawn(&shell) {
             Ok(terminal) => {
                 Self::pump_output(&terminal, window, cx);
                 (Some(terminal), None)
             }
-            Err(err) => (None, Some(format!("Couldn’t start the shell: {err:#}").into())),
+            Err(err) => (None, Some(format!("{err:#}").into())),
         };
         Self {
             shell_name,
-            font_family,
+            preferred_font_family,
             focus_handle,
             terminal,
             startup_error,
@@ -140,11 +146,8 @@ impl Workspace {
             return;
         };
         let application_cursor = terminal.screen().application_cursor();
-        let Some(bytes) = encode_key(
-            keystroke,
-            event.prefer_character_input,
-            application_cursor,
-        ) else {
+        let Some(bytes) = encode_key(keystroke, event.prefer_character_input, application_cursor)
+        else {
             return;
         };
         let was_scrolled = terminal.screen().scrollback() != 0;
@@ -184,7 +187,12 @@ impl Workspace {
         cx.notify();
     }
 
-    fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.focus_handle.focus(window, cx);
         let Some(cell) = self.cell_at(event.position) else {
             return;
@@ -228,7 +236,12 @@ impl Workspace {
         }
     }
 
-    fn on_mouse_up(&mut self, _event: &MouseUpEvent, _window: &mut Window, _cx: &mut Context<Self>) {
+    fn on_mouse_up(
+        &mut self,
+        _event: &MouseUpEvent,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
         self.drag_anchor = None;
     }
 
@@ -333,11 +346,21 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = TerminalPalette::for_mode(cx.theme().mode);
+        let settings = cx.global::<AppSettings>().clone();
+        let palette = TerminalPalette::for_settings(settings.color_scheme, cx.theme().mode);
         let content = if self.terminal.is_some() {
-            let metrics = GridMetrics::new(self.font_family.clone(), window);
+            let font_family = settings
+                .font_family
+                .as_deref()
+                .map_or_else(|| self.preferred_font_family.clone(), SharedString::from);
+            let metrics = GridMetrics::new(
+                font_family,
+                px(settings.font_size as f32),
+                settings.line_height as f32,
+                window,
+            );
             self.sync_terminal_size(window, &metrics);
-            self.render_terminal(&palette, &metrics, window, cx)
+            self.render_terminal(&palette, &metrics, &settings, window, cx)
                 .into_any_element()
         } else {
             let area = div().flex_1().min_h_0().w_full();
@@ -346,7 +369,7 @@ impl Render for Workspace {
                     .p_4()
                     .text_sm()
                     .text_color(cx.theme().danger)
-                    .child(error.clone())
+                    .child(t!("shell.start_failed", error = error.as_ref()).to_string())
                     .into_any_element(),
                 None => area.into_any_element(),
             }
@@ -416,20 +439,28 @@ impl Workspace {
         &self,
         palette: &TerminalPalette,
         metrics: &GridMetrics,
+        settings: &AppSettings,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let Some(terminal) = &self.terminal else {
             return div();
         };
+        let cursor_shape = match settings.cursor_style {
+            CursorStyleSetting::FollowProgram => None,
+            CursorStyleSetting::Block => Some(CursorShape::Block),
+            CursorStyleSetting::Underline => Some(CursorShape::Underline),
+            CursorStyleSetting::Bar => Some(CursorShape::Bar),
+        };
         let cursor_visible = window.is_window_active()
             && self.focus_handle.is_focused(window)
-            && self.cursor_blink_phase;
+            && (!settings.cursor_blink || self.cursor_blink_phase);
         let frame = TerminalFrame::capture(
             terminal.screen(),
             palette,
             metrics,
             cursor_visible,
+            cursor_shape,
             self.selection,
         );
 
