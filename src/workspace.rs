@@ -416,13 +416,19 @@ impl Workspace {
                     .child(self.render_session_tab(cx)),
             )
             .child(
-                Button::new("open-settings")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Settings)
-                    .tooltip(settings_label.clone())
-                    .accessibility_label(settings_label)
-                    .on_click(cx.listener(Self::open_settings)),
+                // The title bar's drag area lets Windows treat presses as caption
+                // presses, which starts a window move and swallows the click.
+                // Occluding the button makes the OS hit-test fall through to the
+                // client area so its clicks reach the button.
+                div().occlude().child(
+                    Button::new("open-settings")
+                        .ghost()
+                        .small()
+                        .icon(IconName::Settings)
+                        .tooltip(settings_label.clone())
+                        .accessibility_label(settings_label)
+                        .on_click(cx.listener(Self::open_settings)),
+                ),
             )
     }
 
