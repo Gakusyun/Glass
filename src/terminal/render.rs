@@ -2,7 +2,7 @@ use gpui_kit::{
     App, Bounds, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, SharedString, Size,
     TextAlign, TextRun, TextSystem, UnderlineStyle, Window, fill, point, px, rems, size,
 };
-use vt100::{CursorStyle, Screen};
+use vt100::Screen;
 
 use super::palette::TerminalPalette;
 
@@ -150,17 +150,6 @@ pub enum CursorShape {
     Bar,
 }
 
-impl CursorShape {
-    /// The shape a terminal program requested through its cursor style.
-    pub fn from_terminal(style: CursorStyle) -> Self {
-        match style {
-            CursorStyle::BlinkUnderline | CursorStyle::SteadyUnderline => Self::Underline,
-            CursorStyle::BlinkVerticalBar | CursorStyle::SteadyVerticalBar => Self::Bar,
-            _ => Self::Block,
-        }
-    }
-}
-
 struct CursorState {
     row: u16,
     col: u16,
@@ -215,7 +204,7 @@ impl TerminalFrame {
         palette: &TerminalPalette,
         metrics: &GridMetrics,
         cursor_visible: bool,
-        cursor_shape: Option<CursorShape>,
+        cursor_shape: CursorShape,
         selection: Option<Selection>,
     ) -> Self {
         let (rows, cols) = screen.size();
@@ -226,8 +215,7 @@ impl TerminalFrame {
             (row < rows && col < cols).then(|| CursorState {
                 row,
                 col,
-                shape: cursor_shape
-                    .unwrap_or_else(|| CursorShape::from_terminal(screen.cursor_style())),
+                shape: cursor_shape,
                 color: palette.cursor,
             })
         } else {

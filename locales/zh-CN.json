@@ -28,7 +28,6 @@
     },
     "cursor": {
       "shape": "光标样式",
-      "shape_follow_program": "跟随程序",
       "shape_block": "方块",
       "shape_underline": "下划线",
       "shape_bar": "竖线",

@@ -508,10 +508,9 @@ impl Workspace {
             return div();
         };
         let cursor_shape = match settings.cursor_style {
-            CursorStyleSetting::FollowProgram => None,
-            CursorStyleSetting::Block => Some(CursorShape::Block),
-            CursorStyleSetting::Underline => Some(CursorShape::Underline),
-            CursorStyleSetting::Bar => Some(CursorShape::Bar),
+            CursorStyleSetting::Block => CursorShape::Block,
+            CursorStyleSetting::Underline => CursorShape::Underline,
+            CursorStyleSetting::Bar => CursorShape::Bar,
         };
         let cursor_visible = window.is_window_active()
             && self.focus_handle.is_focused(window)

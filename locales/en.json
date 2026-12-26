@@ -28,7 +28,6 @@
     },
     "cursor": {
       "shape": "Cursor shape",
-      "shape_follow_program": "Follow program",
       "shape_block": "Block",
       "shape_underline": "Underline",
       "shape_bar": "Vertical bar",

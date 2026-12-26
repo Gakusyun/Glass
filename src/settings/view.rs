@@ -158,10 +158,6 @@ impl SettingsWindow {
     fn cursor_shape_item() -> SettingItem {
         let options = vec![
             (
-                SharedString::from(CursorStyleSetting::FollowProgram.tag()),
-                SharedString::from(t!("settings.cursor.shape_follow_program").to_string()),
-            ),
-            (
                 SharedString::from(CursorStyleSetting::Block.tag()),
                 SharedString::from(t!("settings.cursor.shape_block").to_string()),
             ),

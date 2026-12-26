@@ -23,7 +23,7 @@ pub const LINE_HEIGHT_RANGE: RangeInclusive<f64> = 1.0..=2.0;
 #[serde(rename_all = "snake_case")]
 pub enum CursorStyleSetting {
     #[default]
-    FollowProgram,
+    #[serde(alias = "follow_program")]
     Block,
     Underline,
     Bar,
@@ -32,7 +32,6 @@ pub enum CursorStyleSetting {
 impl CursorStyleSetting {
     pub fn tag(self) -> &'static str {
         match self {
-            Self::FollowProgram => "follow_program",
             Self::Block => "block",
             Self::Underline => "underline",
             Self::Bar => "bar",
@@ -41,7 +40,6 @@ impl CursorStyleSetting {
 
     pub fn from_tag(tag: &str) -> Option<Self> {
         match tag {
-            "follow_program" => Some(Self::FollowProgram),
             "block" => Some(Self::Block),
             "underline" => Some(Self::Underline),
             "bar" => Some(Self::Bar),
@@ -139,7 +137,7 @@ impl Default for AppSettings {
             font_family: None,
             font_size: DEFAULT_FONT_SIZE,
             line_height: DEFAULT_LINE_HEIGHT,
-            cursor_style: CursorStyleSetting::FollowProgram,
+            cursor_style: CursorStyleSetting::Block,
             cursor_blink: true,
             color_scheme: ColorSchemeSetting::FollowSystem,
             language: LanguageSetting::FollowSystem,
@@ -251,7 +249,7 @@ mod tests {
         assert_eq!(settings.font_family, None);
         assert_eq!(settings.font_size, 14.0);
         assert_eq!(settings.line_height, 1.35);
-        assert_eq!(settings.cursor_style, CursorStyleSetting::FollowProgram);
+        assert_eq!(settings.cursor_style, CursorStyleSetting::Block);
         assert!(settings.cursor_blink);
         assert_eq!(settings.color_scheme, ColorSchemeSetting::FollowSystem);
         assert_eq!(settings.language, LanguageSetting::FollowSystem);
@@ -329,7 +327,6 @@ mod tests {
     #[test]
     fn enum_tags_round_trip() {
         for style in [
-            CursorStyleSetting::FollowProgram,
             CursorStyleSetting::Block,
             CursorStyleSetting::Underline,
             CursorStyleSetting::Bar,
@@ -356,5 +353,15 @@ mod tests {
         assert_eq!(CursorStyleSetting::from_tag("unknown"), None);
         assert_eq!(ColorSchemeSetting::from_tag("unknown"), None);
         assert_eq!(LanguageSetting::from_tag("unknown"), None);
+    }
+
+    #[test]
+    fn legacy_follow_program_cursor_style_loads_as_block() {
+        let path = temp_config("legacy-cursor");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, r#"{"cursor_style": "follow_program"}"#).unwrap();
+        let settings = AppSettings::load_from(&path);
+        assert_eq!(settings.cursor_style, CursorStyleSetting::Block);
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 }
