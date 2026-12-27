@@ -42,12 +42,15 @@ impl Shell {
             }
             ShellKind::GitBash => git_bash().ok_or_else(|| missing("Git Bash (bash.exe)")),
             ShellKind::Wsl => {
-                let args = settings
+                let distro = settings
                     .wsl_distro
-                    .iter()
-                    .flat_map(|distro| ["-d".to_owned(), distro.clone()])
-                    .collect();
-                let display_name = match &settings.wsl_distro {
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|distro| !distro.is_empty());
+                let args = distro
+                    .map(|distro| vec!["-d".to_owned(), distro.to_owned()])
+                    .unwrap_or_default();
+                let display_name = match distro {
                     Some(distro) => format!("WSL ({distro})"),
                     None => "WSL".to_owned(),
                 };
@@ -327,6 +330,36 @@ mod tests {
         let shell = Shell::resolve(&settings).unwrap();
         assert_eq!(shell.args(), ["-d", "Ubuntu"]);
         assert_eq!(shell.display_name(), "WSL (Ubuntu)");
+    }
+
+    #[test]
+    fn whitespace_in_shell_settings_is_ignored_when_resolving() {
+        let settings = AppSettings {
+            shell: ShellKind::Wsl,
+            wsl_distro: Some("  ".into()),
+            ..Default::default()
+        };
+        let shell = Shell::resolve(&settings).unwrap();
+        assert!(shell.args().is_empty());
+        assert_eq!(shell.display_name(), "WSL");
+
+        let settings = AppSettings {
+            wsl_distro: Some(" Ubuntu ".into()),
+            ..settings
+        };
+        let shell = Shell::resolve(&settings).unwrap();
+        assert_eq!(shell.args(), ["-d", "Ubuntu"]);
+        assert_eq!(shell.display_name(), "WSL (Ubuntu)");
+
+        let settings = AppSettings {
+            shell: ShellKind::Custom,
+            custom_shell_program: Some(" C:\\tools\\nu.exe ".into()),
+            custom_shell_args: "  -l   -i ".into(),
+            ..Default::default()
+        };
+        let shell = Shell::resolve(&settings).unwrap();
+        assert_eq!(shell.program(), Path::new(r"C:\tools\nu.exe"));
+        assert_eq!(shell.args(), ["-l", "-i"]);
     }
 
     #[test]

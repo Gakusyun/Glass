@@ -343,9 +343,9 @@ impl SettingsWindow {
                     )
                 },
                 |value, app| {
-                    let program = value.trim();
-                    let program = (!program.is_empty()).then(|| program.to_owned());
-                    update_settings(app, |settings| settings.custom_shell_program = program);
+                    update_settings(app, |settings| {
+                        settings.custom_shell_program = Some(value.to_string());
+                    });
                 },
             )
             .default_value(SharedString::default()),

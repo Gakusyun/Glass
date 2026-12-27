@@ -271,9 +271,9 @@ impl AppSettings {
         self.line_height = self
             .line_height
             .clamp(*LINE_HEIGHT_RANGE.start(), *LINE_HEIGHT_RANGE.end());
-        self.wsl_distro = trimmed(self.wsl_distro.take());
-        self.custom_shell_program = trimmed(self.custom_shell_program.take());
-        self.custom_shell_args = self.custom_shell_args.trim().to_owned();
+        // Shell fields keep their raw text: the settings inputs sync their
+        // value with the stored one on every keystroke, so trimming here would
+        // swallow spaces while typing. `Shell::resolve` trims on use.
     }
 }
 
@@ -282,13 +282,6 @@ pub fn config_path() -> Option<PathBuf> {
     env::var_os("APPDATA")
         .filter(|dir| !dir.is_empty())
         .map(|dir| PathBuf::from(dir).join("Glass").join("settings.json"))
-}
-
-fn trimmed(value: Option<String>) -> Option<String> {
-    value.and_then(|value| {
-        let trimmed = value.trim();
-        (!trimmed.is_empty()).then(|| trimmed.to_owned())
-    })
 }
 
 /// Applies a change to the global settings, persists it, updates the UI
@@ -438,18 +431,18 @@ mod tests {
     }
 
     #[test]
-    fn shell_fields_are_trimmed_and_empty_values_dropped() {
-        let path = temp_config("shell-normalize");
+    fn shell_fields_keep_their_raw_text() {
+        let path = temp_config("shell-raw");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(
             &path,
-            r#"{"wsl_distro": "  ", "custom_shell_program": "  ", "custom_shell_args": " -l  "}"#,
+            r#"{"wsl_distro": " Ubuntu ", "custom_shell_program": " nu ", "custom_shell_args": " -l "}"#,
         )
         .unwrap();
         let settings = AppSettings::load_from(&path);
-        assert_eq!(settings.wsl_distro, None);
-        assert_eq!(settings.custom_shell_program, None);
-        assert_eq!(settings.custom_shell_args, "-l");
+        assert_eq!(settings.wsl_distro.as_deref(), Some(" Ubuntu "));
+        assert_eq!(settings.custom_shell_program.as_deref(), Some(" nu "));
+        assert_eq!(settings.custom_shell_args, " -l ");
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
