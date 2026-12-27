@@ -64,15 +64,24 @@ impl Workspace {
         });
         Self::spawn_cursor_blink(window, cx);
 
-        let shell = shell::detect();
-        let shell_name = shell.display_name().into();
+        let settings = cx.global::<AppSettings>().clone();
         let preferred_font_family = preferred_font_family(cx.text_system());
-        let (terminal, startup_error) = match Terminal::spawn(&shell) {
-            Ok(terminal) => {
-                Self::pump_output(&terminal, window, cx);
-                (Some(terminal), None)
+        let (shell_name, terminal, startup_error) = match shell::Shell::resolve(&settings) {
+            Ok(shell) => {
+                let shell_name: SharedString = shell.display_name().into();
+                match Terminal::spawn(&shell) {
+                    Ok(terminal) => {
+                        Self::pump_output(&terminal, window, cx);
+                        (shell_name, Some(terminal), None)
+                    }
+                    Err(err) => (shell_name, None, Some(format!("{err:#}").into())),
+                }
             }
-            Err(err) => (None, Some(format!("{err:#}").into())),
+            Err(err) => (
+                SharedString::from(t!("settings.page.shell").to_string()),
+                None,
+                Some(err.into()),
+            ),
         };
         Self {
             shell_name,

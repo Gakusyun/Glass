@@ -69,7 +69,12 @@ pub struct Terminal {
 
 impl Terminal {
     pub fn spawn(shell: &Shell) -> Result<Self> {
-        let pty = PtySession::spawn(shell.program(), DEFAULT_COLS.get(), DEFAULT_ROWS.get())?;
+        let pty = PtySession::spawn(
+            shell.program(),
+            shell.args(),
+            DEFAULT_COLS.get(),
+            DEFAULT_ROWS.get(),
+        )?;
         let parser = Parser::new_with_callbacks(
             DEFAULT_ROWS,
             DEFAULT_COLS,
@@ -241,6 +246,60 @@ mod tests {
                     panic!("the exit channel closed without signalling")
                 }
             }
+        }
+    }
+
+    #[test]
+    fn runs_a_command_in_git_bash_when_installed() {
+        let settings = crate::settings::AppSettings {
+            shell: crate::settings::ShellKind::GitBash,
+            ..Default::default()
+        };
+        let Ok(shell) = Shell::resolve(&settings) else {
+            return;
+        };
+        let mut terminal = Terminal::spawn(&shell).unwrap();
+        terminal.write(b"echo glass-git-bash-ok\r");
+        assert!(
+            wait_for_text(&mut terminal, "glass-git-bash-ok", Duration::from_secs(20)),
+            "git bash did not run the command: {:?}",
+            terminal.screen().contents()
+        );
+    }
+
+    #[test]
+    fn runs_a_command_in_wsl_when_installed() {
+        let settings = crate::settings::AppSettings {
+            shell: crate::settings::ShellKind::Wsl,
+            wsl_distro: crate::shell::wsl_distros().into_iter().next(),
+            ..Default::default()
+        };
+        let shell = Shell::resolve(&settings).unwrap();
+        if shell.args().is_empty() && crate::shell::wsl_distros().is_empty() {
+            return;
+        }
+        let mut terminal = Terminal::spawn(&shell).unwrap();
+        terminal.write(b"echo glass-wsl-ok\r");
+        assert!(
+            wait_for_text(&mut terminal, "glass-wsl-ok", Duration::from_secs(30)),
+            "wsl did not run the command: {:?}",
+            terminal.screen().contents()
+        );
+    }
+
+    fn wait_for_text(terminal: &mut Terminal, needle: &str, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            while let Ok(chunk) = terminal.output().try_recv() {
+                terminal.process_output(&chunk);
+            }
+            if terminal.screen().contents().contains(needle) {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 

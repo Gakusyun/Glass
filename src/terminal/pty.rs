@@ -21,7 +21,7 @@ pub struct PtySession {
 }
 
 impl PtySession {
-    pub fn spawn(program: &Path, cols: u16, rows: u16) -> Result<Self> {
+    pub fn spawn(program: &Path, args: &[String], cols: u16, rows: u16) -> Result<Self> {
         let pty_system = native_pty_system();
         let size = PtySize {
             rows,
@@ -33,9 +33,11 @@ impl PtySession {
             .openpty(size)
             .context("failed to open a pseudo-terminal")?;
 
+        let mut command = CommandBuilder::new(program);
+        command.args(args);
         let mut child = pair
             .slave
-            .spawn_command(CommandBuilder::new(program))
+            .spawn_command(command)
             .with_context(|| format!("failed to start {}", program.display()))?;
         // The master side keeps the pseudo-terminal open; the slave handle is
         // only needed to start the process.

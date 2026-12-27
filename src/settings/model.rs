@@ -115,6 +115,54 @@ impl LanguageSetting {
     }
 }
 
+/// Which shell the terminal launches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShellKind {
+    /// PowerShell 7 when installed, otherwise Windows PowerShell.
+    #[default]
+    Auto,
+    Pwsh,
+    WindowsPowerShell,
+    GitBash,
+    Wsl,
+    Custom,
+}
+
+impl ShellKind {
+    pub const ALL: [Self; 6] = [
+        Self::Auto,
+        Self::Pwsh,
+        Self::WindowsPowerShell,
+        Self::GitBash,
+        Self::Wsl,
+        Self::Custom,
+    ];
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Pwsh => "pwsh",
+            Self::WindowsPowerShell => "windows_powershell",
+            Self::GitBash => "git_bash",
+            Self::Wsl => "wsl",
+            Self::Custom => "custom",
+        }
+    }
+
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        match tag {
+            "auto" => Some(Self::Auto),
+            "pwsh" => Some(Self::Pwsh),
+            "windows_powershell" => Some(Self::WindowsPowerShell),
+            "git_bash" => Some(Self::GitBash),
+            "wsl" => Some(Self::Wsl),
+            "custom" => Some(Self::Custom),
+            _ => None,
+        }
+    }
+}
+
 /// The user's settings, stored as a GPUI global and persisted as JSON.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -129,6 +177,14 @@ pub struct AppSettings {
     pub cursor_blink: bool,
     pub color_scheme: ColorSchemeSetting,
     pub language: LanguageSetting,
+    /// The shell started in the terminal.
+    pub shell: ShellKind,
+    /// The WSL distribution for [`ShellKind::Wsl`]; `None` uses the default.
+    pub wsl_distro: Option<String>,
+    /// The executable for [`ShellKind::Custom`].
+    pub custom_shell_program: Option<String>,
+    /// Space-separated arguments for [`ShellKind::Custom`].
+    pub custom_shell_args: String,
 }
 
 impl Default for AppSettings {
@@ -141,6 +197,10 @@ impl Default for AppSettings {
             cursor_blink: true,
             color_scheme: ColorSchemeSetting::FollowSystem,
             language: LanguageSetting::FollowSystem,
+            shell: ShellKind::Auto,
+            wsl_distro: None,
+            custom_shell_program: None,
+            custom_shell_args: String::new(),
         }
     }
 }
@@ -211,6 +271,9 @@ impl AppSettings {
         self.line_height = self
             .line_height
             .clamp(*LINE_HEIGHT_RANGE.start(), *LINE_HEIGHT_RANGE.end());
+        self.wsl_distro = trimmed(self.wsl_distro.take());
+        self.custom_shell_program = trimmed(self.custom_shell_program.take());
+        self.custom_shell_args = self.custom_shell_args.trim().to_owned();
     }
 }
 
@@ -219,6 +282,13 @@ pub fn config_path() -> Option<PathBuf> {
     env::var_os("APPDATA")
         .filter(|dir| !dir.is_empty())
         .map(|dir| PathBuf::from(dir).join("Glass").join("settings.json"))
+}
+
+fn trimmed(value: Option<String>) -> Option<String> {
+    value.and_then(|value| {
+        let trimmed = value.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    })
 }
 
 /// Applies a change to the global settings, persists it, updates the UI
@@ -253,6 +323,10 @@ mod tests {
         assert!(settings.cursor_blink);
         assert_eq!(settings.color_scheme, ColorSchemeSetting::FollowSystem);
         assert_eq!(settings.language, LanguageSetting::FollowSystem);
+        assert_eq!(settings.shell, ShellKind::Auto);
+        assert_eq!(settings.wsl_distro, None);
+        assert_eq!(settings.custom_shell_program, None);
+        assert!(settings.custom_shell_args.is_empty());
     }
 
     #[test]
@@ -266,6 +340,10 @@ mod tests {
             cursor_blink: false,
             color_scheme: ColorSchemeSetting::Dracula,
             language: LanguageSetting::Chinese,
+            shell: ShellKind::Wsl,
+            wsl_distro: Some("Ubuntu".into()),
+            custom_shell_program: Some(r"C:\tools\bash.exe".into()),
+            custom_shell_args: "--login -i".into(),
         };
         settings.save_to(&path).unwrap();
         assert_eq!(AppSettings::load_from(&path), settings);
@@ -350,9 +428,29 @@ mod tests {
         ] {
             assert_eq!(LanguageSetting::from_tag(language.tag()), Some(language));
         }
+        for kind in ShellKind::ALL {
+            assert_eq!(ShellKind::from_tag(kind.tag()), Some(kind));
+        }
         assert_eq!(CursorStyleSetting::from_tag("unknown"), None);
         assert_eq!(ColorSchemeSetting::from_tag("unknown"), None);
         assert_eq!(LanguageSetting::from_tag("unknown"), None);
+        assert_eq!(ShellKind::from_tag("unknown"), None);
+    }
+
+    #[test]
+    fn shell_fields_are_trimmed_and_empty_values_dropped() {
+        let path = temp_config("shell-normalize");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            r#"{"wsl_distro": "  ", "custom_shell_program": "  ", "custom_shell_args": " -l  "}"#,
+        )
+        .unwrap();
+        let settings = AppSettings::load_from(&path);
+        assert_eq!(settings.wsl_distro, None);
+        assert_eq!(settings.custom_shell_program, None);
+        assert_eq!(settings.custom_shell_args, "-l");
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

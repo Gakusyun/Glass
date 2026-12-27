@@ -1,7 +1,9 @@
 {
   "_version": 1,
   "shell": {
-    "start_failed": "无法启动 shell：%{error}"
+    "start_failed": "无法启动 shell：%{error}",
+    "not_found": "找不到 %{name}，请在设置里检查 Shell 选项。",
+    "custom_missing": "请在设置 → Shell 中填写自定义 shell 程序路径。"
   },
   "settings": {
     "tooltip": "设置",

@@ -1,7 +1,9 @@
 {
   "_version": 1,
   "shell": {
-    "start_failed": "Couldn’t start the shell: %{error}"
+    "start_failed": "Couldn’t start the shell: %{error}",
+    "not_found": "Couldn’t find %{name}. Check the shell setting.",
+    "custom_missing": "Set the program for the custom shell in Settings → Shell."
   },
   "settings": {
     "tooltip": "Settings",
