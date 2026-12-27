@@ -28,7 +28,7 @@ cargo run -- --version                   # 打印版本号
 
 测试都写在各模块的 `#[cfg(test)] mod tests` 里。`terminal::tests` 的用例会真的启动默认 shell 并等待提示符，依赖 Windows 的 ConPTY（约 0.1–1 秒/个）；Git Bash / WSL 用例在本机没装对应环境时自动跳过。
 
-发布构建在 `Cargo.toml` 的 `[profile.release]` 里做了瘦身（`opt-level = "s"` + fat LTO + `codegen-units = 1` + `panic = "abort"` + `strip`），`target/release/glass.exe` 约 11 MiB（默认 profile 约 25 MiB）。改 profile 会触发全量重编（约 5 分钟）。
+发布构建在 `Cargo.toml` 的 `[profile.release]` 里做了瘦身（`opt-level = "s"` + fat LTO + `codegen-units = 1` + `panic = "abort"` + `strip`），`target/release/glass.exe` 约 12 MiB（0.0.2 时约 11 MiB；默认 profile 约 25 MiB）。改 profile 或加依赖会触发全量重编（约 6–7 分钟）。
 
 ## 架构
 
