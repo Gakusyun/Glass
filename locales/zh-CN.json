@@ -10,7 +10,8 @@
     "title": "设置",
     "page": {
       "terminal": "终端",
-      "general": "通用"
+      "general": "通用",
+      "shell": "Shell"
     },
     "group": {
       "font": "字体",
@@ -38,6 +39,24 @@
     "color_scheme": "配色主题",
     "color_scheme_follow_system": "跟随系统",
     "language": "语言",
-    "language_follow_system": "跟随系统"
+    "language_follow_system": "跟随系统",
+    "shell": {
+      "group": "Shell",
+      "restart_hint": "更改后需要重启 Glass 生效。",
+      "kind": "Shell",
+      "kind_description": "选择终端启动的 shell。更改后需要重启 Glass 生效。",
+      "kind_auto": "自动检测",
+      "kind_pwsh": "PowerShell 7（pwsh）",
+      "kind_windows_powershell": "Windows PowerShell",
+      "kind_git_bash": "Git Bash",
+      "kind_wsl": "WSL",
+      "kind_custom": "自定义",
+      "wsl_distro": "WSL 发行版",
+      "default_distro": "默认发行版",
+      "custom_program": "程序",
+      "custom_program_description": "可执行文件的完整路径，例如 C:\\Program Files\\Git\\bin\\bash.exe；支持 %VAR% 环境变量。",
+      "custom_args": "参数",
+      "custom_args_description": "用空格分隔；含空格的参数用双引号括起来。"
+    }
   }
 }

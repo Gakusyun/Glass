@@ -15,7 +15,8 @@ use rust_i18n::t;
 
 use crate::settings::{
     AppSettings, ColorSchemeSetting, CursorStyleSetting, DEFAULT_FONT_SIZE, DEFAULT_LINE_HEIGHT,
-    FONT_SIZE_RANGE, LINE_HEIGHT_RANGE, LanguageSetting, ordered_font_families, update_settings,
+    FONT_SIZE_RANGE, LINE_HEIGHT_RANGE, LanguageSetting, ShellKind, ordered_font_families,
+    update_settings,
 };
 
 type FontPicker = ComboboxState<SearchableVec<SharedString>>;
@@ -25,6 +26,7 @@ pub struct SettingsWindow {
     /// The font family the terminal uses when no explicit font is selected.
     preferred_font_family: SharedString,
     font_picker: Entity<FontPicker>,
+    wsl_distros: Vec<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -65,6 +67,7 @@ impl SettingsWindow {
         Self {
             preferred_font_family,
             font_picker,
+            wsl_distros: crate::shell::wsl_distros(),
             _subscriptions: vec![font_subscription, appearance_subscription],
         }
     }
@@ -259,6 +262,131 @@ impl SettingsWindow {
         .id("setting-language")
     }
 
+    fn shell_kind_item() -> SettingItem {
+        let options = ShellKind::ALL
+            .iter()
+            .map(|kind| {
+                let label = match kind {
+                    ShellKind::Auto => t!("settings.shell.kind_auto"),
+                    ShellKind::Pwsh => t!("settings.shell.kind_pwsh"),
+                    ShellKind::WindowsPowerShell => t!("settings.shell.kind_windows_powershell"),
+                    ShellKind::GitBash => t!("settings.shell.kind_git_bash"),
+                    ShellKind::Wsl => t!("settings.shell.kind_wsl"),
+                    ShellKind::Custom => t!("settings.shell.kind_custom"),
+                };
+                (SharedString::from(kind.tag()), SharedString::from(label.to_string()))
+            })
+            .collect();
+        SettingItem::new(
+            t!("settings.shell.kind").to_string(),
+            SettingField::dropdown(
+                options,
+                |app| SharedString::from(app.global::<AppSettings>().shell.tag()),
+                |value, app| {
+                    if let Some(kind) = ShellKind::from_tag(value.as_ref()) {
+                        update_settings(app, |settings| settings.shell = kind);
+                    }
+                },
+            )
+            .default_value(SharedString::from(ShellKind::default().tag())),
+        )
+        .id("setting-shell-kind")
+        .description(t!("settings.shell.kind_description").to_string())
+    }
+
+    fn wsl_distro_item(&self) -> SettingItem {
+        let mut options = vec![(
+            SharedString::from(""),
+            SharedString::from(t!("settings.shell.default_distro").to_string()),
+        )];
+        options.extend(
+            self.wsl_distros
+                .iter()
+                .map(|distro| (SharedString::from(distro.clone()), SharedString::from(distro.clone()))),
+        );
+        SettingItem::new(
+            t!("settings.shell.wsl_distro").to_string(),
+            SettingField::dropdown(
+                options,
+                |app| {
+                    SharedString::from(
+                        app.global::<AppSettings>()
+                            .wsl_distro
+                            .clone()
+                            .unwrap_or_default(),
+                    )
+                },
+                |value, app| {
+                    let distro = (!value.is_empty()).then(|| value.to_string());
+                    update_settings(app, |settings| settings.wsl_distro = distro);
+                },
+            )
+            .default_value(SharedString::default()),
+        )
+        .id("setting-shell-wsl-distro")
+    }
+
+    fn custom_program_item() -> SettingItem {
+        SettingItem::new(
+            t!("settings.shell.custom_program").to_string(),
+            SettingField::input(
+                |app| {
+                    SharedString::from(
+                        app.global::<AppSettings>()
+                            .custom_shell_program
+                            .clone()
+                            .unwrap_or_default(),
+                    )
+                },
+                |value, app| {
+                    let program = value.trim();
+                    let program = (!program.is_empty()).then(|| program.to_owned());
+                    update_settings(app, |settings| settings.custom_shell_program = program);
+                },
+            )
+            .default_value(SharedString::default()),
+        )
+        .id("setting-shell-custom-program")
+        .description(t!("settings.shell.custom_program_description").to_string())
+    }
+
+    fn custom_args_item() -> SettingItem {
+        SettingItem::new(
+            t!("settings.shell.custom_args").to_string(),
+            SettingField::input(
+                |app| SharedString::from(app.global::<AppSettings>().custom_shell_args.clone()),
+                |value, app| {
+                    update_settings(app, |settings| {
+                        settings.custom_shell_args = value.to_string();
+                    });
+                },
+            )
+            .default_value(SharedString::default()),
+        )
+        .id("setting-shell-custom-args")
+        .description(t!("settings.shell.custom_args_description").to_string())
+    }
+
+    fn shell_page(&self, cx: &Context<Self>) -> SettingPage {
+        let kind = cx.global::<AppSettings>().shell;
+        let mut items = vec![Self::shell_kind_item()];
+        if kind == ShellKind::Wsl {
+            items.push(self.wsl_distro_item());
+        }
+        if kind == ShellKind::Custom {
+            items.push(Self::custom_program_item());
+            items.push(Self::custom_args_item());
+        }
+        SettingPage::new(t!("settings.page.shell").to_string())
+            .icon(IconName::Settings2)
+            .group(
+                SettingGroup::new()
+                    .title(t!("settings.shell.group").to_string())
+                    .description(t!("settings.shell.restart_hint").to_string())
+                    .items(items),
+            )
+    }
+
     fn terminal_page(&self) -> SettingPage {
         SettingPage::new(t!("settings.page.terminal").to_string())
             .icon(IconName::SquareTerminal)
@@ -319,6 +447,7 @@ impl Render for SettingsWindow {
                     Settings::new("settings-window")
                         .searchable(false)
                         .page(self.terminal_page())
+                        .page(self.shell_page(cx))
                         .page(Self::general_page()),
                 ),
             )

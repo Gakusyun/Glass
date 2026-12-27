@@ -161,11 +161,9 @@ fn decode_wsl_output(bytes: &[u8]) -> String {
         .strip_prefix(&[0xFF, 0xFE])
         .or_else(|| bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]))
         .unwrap_or(bytes);
-    if bytes.len() % 2 == 0 && bytes.chunks_exact(2).any(|pair| pair[1] == 0) {
-        let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-            .collect();
+    let pairs = bytes.as_chunks::<2>().0;
+    if bytes.len() % 2 == 0 && pairs.iter().any(|pair| pair[1] == 0) {
+        let units: Vec<u16> = pairs.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8_lossy(bytes).into_owned()

@@ -10,7 +10,8 @@
     "title": "Settings",
     "page": {
       "terminal": "Terminal",
-      "general": "General"
+      "general": "General",
+      "shell": "Shell"
     },
     "group": {
       "font": "Font",
@@ -38,6 +39,24 @@
     "color_scheme": "Color scheme",
     "color_scheme_follow_system": "Follow system",
     "language": "Language",
-    "language_follow_system": "Follow system"
+    "language_follow_system": "Follow system",
+    "shell": {
+      "group": "Shell",
+      "restart_hint": "Takes effect after restarting Glass.",
+      "kind": "Shell",
+      "kind_description": "The shell started in the terminal. Takes effect after restarting Glass.",
+      "kind_auto": "Auto detect",
+      "kind_pwsh": "PowerShell 7 (pwsh)",
+      "kind_windows_powershell": "Windows PowerShell",
+      "kind_git_bash": "Git Bash",
+      "kind_wsl": "WSL",
+      "kind_custom": "Custom",
+      "wsl_distro": "WSL distribution",
+      "default_distro": "Default distribution",
+      "custom_program": "Program",
+      "custom_program_description": "Full path to the executable, for example C:\\Program Files\\Git\\bin\\bash.exe. %VAR% environment variables are expanded.",
+      "custom_args": "Arguments",
+      "custom_args_description": "Separated by spaces; use double quotes for arguments containing spaces."
+    }
   }
 }
