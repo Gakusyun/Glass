@@ -15,7 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 cargo check                              # 快速类型检查
-cargo build                              # 构建 target/debug/Glass.exe
+cargo build                              # 构建 target/debug/glass.exe
 cargo run                                # 启动应用（需要桌面会话）
 cargo test                               # 全部测试（含真的 spawn shell/PTY 的用例）
 cargo test terminal::input               # 按模块过滤
@@ -26,7 +26,7 @@ cargo run --features driver              # 带 gpui-kit driver 启动（GPUI_KIT
 
 测试都写在各模块的 `#[cfg(test)] mod tests` 里。`terminal::tests` 的用例会真的启动默认 shell 并等待提示符，依赖 Windows 的 ConPTY（约 0.1–1 秒/个）。
 
-发布构建在 `Cargo.toml` 的 `[profile.release]` 里做了瘦身（`opt-level = "s"` + fat LTO + `codegen-units = 1` + `panic = "abort"` + `strip`），`target/release/Glass.exe` 约 11 MiB（默认 profile 约 25 MiB）。改 profile 会触发全量重编（约 5 分钟）。
+发布构建在 `Cargo.toml` 的 `[profile.release]` 里做了瘦身（`opt-level = "s"` + fat LTO + `codegen-units = 1` + `panic = "abort"` + `strip`），`target/release/glass.exe` 约 11 MiB（默认 profile 约 25 MiB）。改 profile 会触发全量重编（约 5 分钟）。
 
 ## 架构
 
