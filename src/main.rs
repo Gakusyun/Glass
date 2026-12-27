@@ -2,10 +2,12 @@
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+mod cli;
 mod i18n;
 mod settings;
 mod shell;
 mod terminal;
+mod update;
 mod workspace;
 
 use gpui_kit::component::{Theme, TitleBar};
@@ -13,6 +15,10 @@ use gpui_kit::{App, AppContext as _, TaskExt as _, WindowBounds, WindowOptions, 
 use workspace::Workspace;
 
 fn main() {
+    if let Some(code) = cli::run() {
+        std::process::exit(code);
+    }
+    update::cleanup_leftovers();
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx: &mut App| {
