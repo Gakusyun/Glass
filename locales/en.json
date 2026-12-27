@@ -58,5 +58,17 @@
       "custom_args": "Arguments",
       "custom_args_description": "Separated by spaces; use double quotes for arguments containing spaces."
     }
+  },
+  "update": {
+    "checking": "Checking the latest stable release…",
+    "none": "No stable release was found.",
+    "up_to_date": "Already up to date (%{version}).",
+    "downloading": "Downloading %{name} (%{version})…",
+    "installed": "Updated to %{version}. Restart Glass to use it.",
+    "no_asset": "Release %{version} has no downloadable zip asset.",
+    "failed": "Update failed: %{error}",
+    "unknown": "Unknown command: %{arg}",
+    "version": "glass %{version}",
+    "help": "Usage:\n  glass            Launch Glass\n  glass update     Update to the latest stable release\n  glass --version  Print the version"
   }
 }

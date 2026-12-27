@@ -58,5 +58,17 @@
       "custom_args": "参数",
       "custom_args_description": "用空格分隔；含空格的参数用双引号括起来。"
     }
+  },
+  "update": {
+    "checking": "正在检查最新正式版…",
+    "none": "未找到正式版 release。",
+    "up_to_date": "已是最新版本（%{version}）。",
+    "downloading": "正在下载 %{name}（%{version}）…",
+    "installed": "已更新到 %{version}，重启 Glass 后生效。",
+    "no_asset": "正式版 %{version} 没有可下载的 zip 附件。",
+    "failed": "更新失败：%{error}",
+    "unknown": "未知命令：%{arg}",
+    "version": "glass %{version}",
+    "help": "用法：\n  glass            启动 Glass\n  glass update     更新到最新正式版\n  glass --version  显示版本号"
   }
 }
