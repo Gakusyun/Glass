@@ -77,11 +77,7 @@ impl Shell {
         }
     }
 
-    fn new(
-        program: PathBuf,
-        args: impl IntoIterator<Item = &'static str>,
-        name: &str,
-    ) -> Self {
+    fn new(program: PathBuf, args: impl IntoIterator<Item = &'static str>, name: &str) -> Self {
         Self {
             program,
             args: args.into_iter().map(str::to_owned).collect(),
@@ -260,7 +256,10 @@ fn find_on_path_excluding(exe: &str, exclude: impl Fn(&Path) -> bool) -> Option<
 /// `powershell.exe` lives in a fixed location on every supported Windows install;
 /// fall back to the bare name (resolved through `PATH`) when that file is missing.
 fn windows_powershell() -> PathBuf {
-    system_executable(r"System32\WindowsPowerShell\v1.0\powershell.exe", "powershell.exe")
+    system_executable(
+        r"System32\WindowsPowerShell\v1.0\powershell.exe",
+        "powershell.exe",
+    )
 }
 
 fn wsl_exe() -> PathBuf {
@@ -394,7 +393,10 @@ mod tests {
             expand_env_vars("%SystemRoot%\\System32"),
             format!("{}\\System32", env::var("SystemRoot").unwrap())
         );
-        assert_eq!(expand_env_vars("%GLASS_NO_SUCH_VAR%\\a"), "%GLASS_NO_SUCH_VAR%\\a");
+        assert_eq!(
+            expand_env_vars("%GLASS_NO_SUCH_VAR%\\a"),
+            "%GLASS_NO_SUCH_VAR%\\a"
+        );
         assert_eq!(expand_env_vars("C:\\plain\\path"), r"C:\plain\path");
     }
 }

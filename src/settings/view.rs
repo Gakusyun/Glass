@@ -274,7 +274,10 @@ impl SettingsWindow {
                     ShellKind::Wsl => t!("settings.shell.kind_wsl"),
                     ShellKind::Custom => t!("settings.shell.kind_custom"),
                 };
-                (SharedString::from(kind.tag()), SharedString::from(label.to_string()))
+                (
+                    SharedString::from(kind.tag()),
+                    SharedString::from(label.to_string()),
+                )
             })
             .collect();
         SettingItem::new(
@@ -299,11 +302,12 @@ impl SettingsWindow {
             SharedString::from(""),
             SharedString::from(t!("settings.shell.default_distro").to_string()),
         )];
-        options.extend(
-            self.wsl_distros
-                .iter()
-                .map(|distro| (SharedString::from(distro.clone()), SharedString::from(distro.clone()))),
-        );
+        options.extend(self.wsl_distros.iter().map(|distro| {
+            (
+                SharedString::from(distro.clone()),
+                SharedString::from(distro.clone()),
+            )
+        }));
         SettingItem::new(
             t!("settings.shell.wsl_distro").to_string(),
             SettingField::dropdown(
