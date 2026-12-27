@@ -1,0 +1,73 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 18 * * *" # 每天 UTC 18:00（北京时间 02:00）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # tag 用 commit hash，不用版本号；与上一次 nightly 同 hash 就跳过
+      - name: Check commit
+        id: check
+        shell: bash
+        run: |
+          sha=$(git rev-parse --short=7 HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.tag_name | startswith("nightly-"))][0].tag_name // empty')
+          if [ "$latest" = "nightly-$sha" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Commit $sha already has a nightly release, skipping."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.check.outputs.skip == 'false'
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - if: steps.check.outputs.skip == 'false'
+        uses: Swatinem/rust-cache@v2.9.3
+
+      - name: Build
+        id: build
+        if: steps.check.outputs.skip == 'false'
+        continue-on-error: true
+        run: cargo build --release --locked
+
+      - name: Publish nightly
+        if: steps.check.outputs.skip == 'false' && steps.build.outcome == 'success'
+        shell: bash
+        run: |
+          sha=${{ steps.check.outputs.sha }}
+          (cd target/release && 7z a -bso0 "../../glass-nightly-$sha.zip" glass.exe)
+          gh release create "nightly-$sha" "glass-nightly-$sha.zip" --target "$GITHUB_SHA" \
+            --title "Nightly $sha" --prerelease --notes "Nightly build of $GITHUB_SHA."
+
+      # 构建失败也记录该 hash，下一次同 commit 不再重试；附上失败日志和上一次成功的 nightly
+      - name: Publish failed marker
+        if: steps.check.outputs.skip == 'false' && steps.build.outcome != 'success'
+        shell: bash
+        run: |
+          sha=${{ steps.check.outputs.sha }}
+          prev=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.tag_name | startswith("nightly-") and (.assets | length > 0))][0].tag_name // empty')
+          notes="Build failed for $GITHUB_SHA: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          [ -n "$prev" ] && notes="$notes (last nightly: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$prev)"
+          gh release create "nightly-$sha" --target "$GITHUB_SHA" \
+            --title "Nightly $sha (build failed)" --prerelease --notes "$notes"
