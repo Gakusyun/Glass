@@ -52,12 +52,12 @@ jobs:
 
       - name: Publish nightly
         if: steps.check.outputs.skip == 'false' && steps.build.outcome == 'success'
-        shell: bash
+        shell: pwsh
         run: |
-          sha=${{ steps.check.outputs.sha }}
-          (cd target/release && 7z a -bso0 "../../glass-nightly-$sha.zip" glass.exe)
-          gh release create "nightly-$sha" "glass-nightly-$sha.zip" --target "$GITHUB_SHA" \
-            --title "Nightly $sha" --prerelease --notes "Nightly build of $GITHUB_SHA."
+          $sha = "${{ steps.check.outputs.sha }}"
+          Compress-Archive -Path target/release/glass.exe -DestinationPath "glass-nightly-$sha.zip"
+          gh release create "nightly-$sha" "glass-nightly-$sha.zip" --target "$env:GITHUB_SHA" `
+            --title "Nightly $sha" --prerelease --notes "Nightly build of $env:GITHUB_SHA."
 
       # 构建失败也记录该 hash，下一次同 commit 不再重试；附上失败日志和上一次成功的 nightly
       - name: Publish failed marker
